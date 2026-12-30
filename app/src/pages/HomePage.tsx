@@ -6,6 +6,7 @@ import NotificationBell from '../components/NotificationBell';
 import ProgressRing from '../components/ProgressRing';
 import Sheet from '../components/Sheet';
 import { pedometer } from '../lib/pedometer';
+import { coachMilestone, coachSummary } from '../lib/voiceCoach';
 import { adGate, openAdPrivacyOptions, showInterstitial, showRewardedAd } from '../lib/ads';
 import { validateSteps, getTodayValidatedSteps, creditAdReward, syncTodaySteps, listMyDailySteps } from '../lib/db';
 import { pendingCoins } from '../lib/stepValidation';
@@ -95,6 +96,10 @@ export default function HomePage() {
       celebrate('Objectif quotidien atteint !');
     }
     previousSteps.current = steps;
+    // A1.7 — Coach vocal : annonce les jalons (5000 pas, km, milieu de l'objectif).
+    const strideCm = profile?.strideLengthCm || 75;
+    const km = (steps * strideCm / 100) / 1000;
+    coachMilestone(Math.floor(steps), dailyGoal, km);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [steps, dailyGoal]);
 
@@ -119,6 +124,13 @@ export default function HomePage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // A1.13 — Synchronise l'objectif quotidien et la série pour le widget natif.
+  useEffect(() => {
+    if (!profile) return;
+    pedometer.syncDailyGoal(profile.dailyStepGoal || 10000).catch(() => undefined);
+    pedometer.syncStreak(profile.streak || 0).catch(() => undefined);
+  }, [profile?.dailyStepGoal, profile?.streak]);
 
   // Partage des pas du jour avec les amis (sync au montage).
   useEffect(() => {
@@ -172,6 +184,10 @@ export default function HomePage() {
       if (result.firstOfDay && (result.streak === 7 || result.streak === 30)) {
         celebrate(`Palier de série atteint : ${result.streak} jours !`);
       }
+      // A1.7 — Résumé vocal à l'arrivée de la sortie.
+      const strideCm = profile?.strideLengthCm || 75;
+      const summaryKm = (result.daySteps * strideCm / 100) / 1000;
+      coachSummary(result.daySteps, dailyGoal, summaryKm);
     } catch (e) {
       toast((e as Error).message, 'error');
     } finally {

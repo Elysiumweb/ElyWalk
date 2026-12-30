@@ -32,14 +32,17 @@ import ActivityDetailPage from './pages/ActivityDetailPage';
 import EventsPage from './pages/EventsPage';
 import RoutesPage from './pages/RoutesPage';
 import SettingsPage from './pages/SettingsPage';
+import HelpPage from './pages/HelpPage';
 import ProgressionPage from './pages/ProgressionPage';
 import SharedActivityPage from './pages/SharedActivityPage';
 import SearchPage from './pages/SearchPage';
 import NotFoundPage from './pages/NotFoundPage';
 import ProductStatus from './components/ProductStatus';
 import SyncStatus from './components/SyncStatus';
+import AppLockGate from './components/AppLockGate';
 import { setupNotifications, syncPushRegistration, listenNotificationNavigation } from './lib/notifications';
 import { listenEventReminderTaps } from './lib/eventReminders';
+import { parseScannedValue } from './lib/scanDeeplink';
 import { installDiagnostics } from './lib/diagnostics';
 import UpdateScreen from './components/UpdateScreen';
 import { checkForUpdate } from './lib/appUpdate';
@@ -83,7 +86,27 @@ function Shell() {
     () => listenEventReminderTaps((eventId) => navigate('/events', { state: { eventId } })),
     [navigate],
   );
-  useEffect(() => { const open=(raw:string)=>{const url=new URL(raw);const ref=url.searchParams.get('ref')||(url.protocol==='elywalk:'?url.searchParams.get('code'):null);if(ref)setPendingReferralCode(ref.toUpperCase())}; CapApp.getLaunchUrl().then(r=>r?.url&&open(r.url));const sub=CapApp.addListener('appUrlOpen',e=>open(e.url));return()=>{sub.then(h=>h.remove())}; }, [setPendingReferralCode]);
+  // Deep-link reçu au lancement (lien de parrainage, invitation de
+  // rencontre) : décodé par le même parser que le scan (A1.1), pour un
+  // traitement identique quel que soit le chemin d'entrée.
+  useEffect(() => {
+    const open = (raw: string) => {
+      // A1.13 — Raccourci widget « Sortie » : ouvre l'écran Activité.
+      if (raw.startsWith('elywalkapp://activity')) {
+        navigate('/activity', { replace: true });
+        return;
+      }
+      const link = parseScannedValue(raw);
+      if (link.kind === 'referral' && link.referralCode) {
+        setPendingReferralCode(link.referralCode);
+      } else if (link.kind === 'event' && link.eventId) {
+        navigate(`/events?e=${encodeURIComponent(link.eventId)}`, { replace: true });
+      }
+    };
+    CapApp.getLaunchUrl().then((r) => { if (r?.url) open(r.url); });
+    const sub = CapApp.addListener('appUrlOpen', (e) => open(e.url));
+    return () => { sub.then((h) => h.remove()); };
+  }, [navigate, setPendingReferralCode]);
 
   // Initialisation du SDK Unity LevelPlay dès le lancement, AVANT toute
   // publicité. Meta Audience Network participe aux enchères LevelPlay ; le SDK
@@ -201,6 +224,8 @@ function Shell() {
 
   return (
     <div className="app-shell">
+      {/* A1.6 — Verrouillage optionnel (PIN / biométrique) à l'ouverture. */}
+      <AppLockGate>
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/map" element={<MapPage />} />
@@ -211,6 +236,7 @@ function Shell() {
         <Route path="/progression" element={<ProgressionPage />} />
         <Route path="/search" element={<SearchPage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/help" element={<HelpPage />} />
         <Route path="/partners" element={<PartnersPage />} />
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/history" element={<HistoryPage />} />
@@ -231,6 +257,7 @@ function Shell() {
       <AdBanner />
       <TabBar />
       <AdConsentSheet />
+      </AppLockGate>
     </div>
   );
 }

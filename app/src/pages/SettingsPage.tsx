@@ -9,6 +9,8 @@ import BlockedAccounts from '../components/BlockedAccounts';
 import NotificationBell from '../components/NotificationBell';
 import AppearanceSection from '../components/settings/AppearanceSection';
 import LanguageSection from '../components/settings/LanguageSection';
+import BatterySection from '../components/settings/BatterySection';
+import VoiceSection from '../components/settings/VoiceSection';
 import NotificationsSection from '../components/settings/NotificationsSection';
 import GoalsSection from '../components/settings/GoalsSection';
 import PaymentSection from '../components/settings/PaymentSection';
@@ -196,6 +198,9 @@ export default function SettingsPage() {
       <AppearanceSection />
 
       <LanguageSection />
+
+      <BatterySection />
+      <VoiceSection />
 
       <div className="card" data-testid="settings-account">
         <div className="card-title">Compte & sécurité</div>

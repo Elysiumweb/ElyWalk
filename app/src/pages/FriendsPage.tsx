@@ -27,6 +27,8 @@ import Avatar from '../components/Avatar';
 import { EmptyState, ErrorState, Skeleton } from '../components/AsyncState';
 import ActivityFeed from '../components/ActivityFeed';
 import QRCode, { shareFriendCode } from '../components/QRCode';
+import QRScannerSheet from '../components/QRScannerSheet';
+import { handleScannedValue } from '../lib/scanDeeplink';
 import { fmtNumber, dateStr } from '../lib/coins';
 import type { UserProfile, FriendRequest, DirectMessage } from '../lib/types';
 import NotificationBell from '../components/NotificationBell';
@@ -279,7 +281,8 @@ export default function FriendsPage() {
 
   /* ---------- Ajouter un ami ---------- */
   const [addOpen, setAddOpen] = useState(false);
-  const [addMode, setAddMode] = useState<'code' | 'name'>('code');
+  const [addMode, setAddMode] = useState<'code' | 'name' | 'scan'>('code');
+  const [scanOpen, setScanOpen] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [nameQuery, setNameQuery] = useState('');
@@ -310,6 +313,35 @@ export default function FriendsPage() {
     } finally {
       setBusy(false);
     }
+  };
+
+  /**
+   * A1.1 — Ajout d'ami en scannant le QR d'un ami.
+   *
+   * Le QR contient l'URL de parrainage (`/?ref=CODE`) : on récupère le code,
+   * on cherche le compte, et on envoie la demande — le même traitement que
+   * la saisie manuelle du code.
+   */
+  const onScanResult = async (raw: string): Promise<boolean> => {
+    if (!profile) return false;
+    const link = handleScannedValue(
+      raw,
+      {
+        applyReferral: async (code) => {
+          const target = await findUserByCode(code);
+          if (!target) return false;
+          await sendFriendRequest(profile, target);
+          toast(`Demande envoyée à ${target.displayName} !`, 'success');
+          return true;
+        },
+        joinEvent: async (eventId) => {
+          navigate('/events', { state: { eventId } });
+          return true;
+        },
+      },
+      profile,
+    );
+    return link;
   };
 
   const doSearch = async () => {
@@ -479,6 +511,9 @@ export default function FriendsPage() {
         </div>
         <div className="header-actions">
           <NotificationBell />
+          <button className="btn btn-gold btn-sm fv2-touch" onClick={() => setScanOpen(true)} data-testid="scan-friend-button">
+            <Icon name="qr" size={16} /> Scanner
+          </button>
           <button className="btn btn-gold btn-sm fv2-touch" onClick={() => setAddOpen(true)} data-testid="add-friend-button">
             <Icon name="plus" size={16} /> Ajouter
           </button>
@@ -726,9 +761,19 @@ export default function FriendsPage() {
           <button role="tab" aria-selected={addMode === 'name'} className={`chip fv2-tab ${addMode === 'name' ? 'chip-active' : ''}`} onClick={() => setAddMode('name')} data-testid="add-mode-name-button">
             Par pseudo
           </button>
+          <button role="tab" aria-selected={addMode === 'scan'} className={`chip fv2-tab ${addMode === 'scan' ? 'chip-active' : ''}`} onClick={() => { setAddMode('scan'); setScanOpen(true); }} data-testid="add-mode-scan-button">
+            <Icon name="qr" size={14} /> Scanner
+          </button>
         </div>
 
-        {addMode === 'code' ? (
+        {addMode === 'scan' ? (
+          <div className="empty-state" data-testid="add-scan-hint">
+            <p>Scannez le QR code d’un ami pour lui envoyer une demande d’ami.</p>
+            <button className="btn btn-gold fv2-touch" style={{ marginTop: 12 }} onClick={() => setScanOpen(true)} data-testid="add-scan-start-button">
+              <Icon name="qr" size={16} /> Lancer le scan
+            </button>
+          </div>
+        ) : addMode === 'code' ? (
           <form onSubmit={(e) => { e.preventDefault(); void onAdd(); }}>
             <div className="field">
               <label htmlFor="fv2-friend-code">Code ami</label>
@@ -815,6 +860,12 @@ export default function FriendsPage() {
           </button>
         </div>
       </Sheet>
+
+      <QRScannerSheet
+        open={scanOpen}
+        onClose={() => { setScanOpen(false); if (addMode === 'scan') setAddMode('code'); }}
+        onResult={(result) => onScanResult(result.value)}
+      />
 
       <Sheet open={!!menuFor} onClose={() => setMenuFor(null)} title={menuFor?.name || ''} testId="friend-menu-sheet">
         <div className="fv2-menu">

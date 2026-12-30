@@ -11,6 +11,7 @@ import DirectionsPanel from '../components/DirectionsPanel';
 import ConfirmSheet from '../components/ConfirmSheet';
 import { getCurrentPosition } from '../lib/geo';
 import QRCode, { shareQrCard } from '../components/QRCode';
+import QRScannerSheet from '../components/QRScannerSheet';
 import EventPhotos from '../components/EventPhotos';
 import { buildEventIcs, downloadIcs, icsFilename } from '../lib/ics';
 import { shareUrlForPath } from '../lib/share';
@@ -74,6 +75,7 @@ export default function EventsPageV2() {
   const [directionsEvent, setDirectionsEvent] = useState<CommunityEvent | null>(null);
   const [directionsOrigin, setDirectionsOrigin] = useState<{ lat: number; lng: number } | null>(null);
   const [inviteEvent, setInviteEvent] = useState<CommunityEvent | null>(null);
+  const [scanOpen, setScanOpen] = useState(false);
   const [formErrors, setFormErrors] = useState<FormErrors>({});
   const [pendingCancel, setPendingCancel] = useState<CommunityEvent | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -141,12 +143,37 @@ export default function EventsPageV2() {
   const join = async (ev: CommunityEvent) => {
     if (!profile) return;
     setJoiningId(ev.id!);
+
     try {
       const result = await joinCommunityEvent(profile.uid, ev.id!);
       toast(result === 'joined' ? 'Inscrit !' : 'Ajouté à la liste d’attente.', 'success');
     } catch (e) { toast((e as Error).message, 'error'); } finally { setJoiningId(null); }
   };
   /** Désinscription : confirmée dans une feuille, comme l'annulation. */
+  /**
+   * A1.1 — Rejoindre une rencontre en scannant son QR.
+   *
+   * Le QR contient l'URL d'invitation (`/events?e=ID`) : on récupère l'ID et
+   * on s'inscrit — le même traitement que le bouton « Rejoindre ».
+   */
+  const onScanResult = async (raw: string): Promise<boolean> => {
+    if (!profile) return false;
+    const { parseScannedValue } = await import('../lib/scanDeeplink');
+    const link = parseScannedValue(raw);
+    if (link.kind === 'event' && link.eventId) {
+      const ev = events.find((item) => item.id === link.eventId);
+      if (ev) await join(ev);
+      else toast('Rencontre introuvable.', 'error');
+      return true;
+    }
+    if (link.kind === 'referral') {
+      toast('Code de parrainage scanné.', 'info');
+      return true;
+    }
+    toast('Code QR invalide.', 'error');
+    return false;
+  };
+
   const leave = async () => {
     if (!profile || !pendingLeave) return;
     setLeaving(true);
@@ -299,7 +326,10 @@ export default function EventsPageV2() {
   return <div className="screen" data-testid="events-screen">
     <div className="screen-header">
       <div><h1 className="screen-title">Rencontres</h1><div className="screen-sub">Marcher ensemble · établissements partenaires</div></div>
-      <button className="btn btn-ghost btn-sm" onClick={() => nav(-1)} data-testid="events-back">Retour</button>
+      <div className="header-actions">
+        <button className="btn btn-gold btn-sm" onClick={() => setScanOpen(true)} data-testid="events-scan-button">Scanner</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => nav(-1)} data-testid="events-back">Retour</button>
+      </div>
     </div>
     <div className="card">
       <p className="card-help">Organisez ou rejoignez une marche : les inscrits sont prévenus de chaque changement.</p>
@@ -522,6 +552,11 @@ export default function EventsPageV2() {
         </div>
       )}
     </Sheet>
+    <QRScannerSheet
+      open={scanOpen}
+      onClose={() => setScanOpen(false)}
+      onResult={(result) => onScanResult(result.value)}
+    />
     <DirectionsPanel
       open={!!directionsEvent}
       onClose={() => setDirectionsEvent(null)}

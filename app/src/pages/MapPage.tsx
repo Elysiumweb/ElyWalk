@@ -9,7 +9,7 @@ import DirectionsPanel, { type DirectionsDestination } from '../components/Direc
 import AddressAutocomplete from '../components/AddressAutocomplete';
 import { geocodeAddress, TRAVEL_MODES, type AddressSuggestion, type TravelMode } from '../lib/directions';
 import NotificationBell from '../components/NotificationBell';
-import { addBaseMap } from '../lib/mapTiles';
+import { addOfflineBaseMap, cityZoneAround, downloadZone, countCachedTiles } from '../lib/offlineMap';
 
 const DEFAULT_CENTER: [number, number] = [46.6, 2.4]; // France
 const DEFAULT_ZOOM = 6;
@@ -52,6 +52,9 @@ export default function MapPage() {
   const [gpsMode, setGpsMode] = useState<TravelMode>('walk');
   const [gpsBusy, setGpsBusy] = useState(false);
   const [gpsSuggestion, setGpsSuggestion] = useState<AddressSuggestion | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [zoneBusy, setZoneBusy] = useState(false);
+  const [cachedCount, setCachedCount] = useState(0);
 
   const setFollow = (value: boolean) => {
     followRef.current = value;
@@ -110,14 +113,24 @@ export default function MapPage() {
       zoomControl: false,
       attributionControl: true,
     });
-    addBaseMap(map);
+    addOfflineBaseMap(map);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     map.on('click', () => setSelected(null));
     // Déplacer la carte à la main met le suivi en pause ; le bouton de localisation le relance.
     map.on('dragstart', () => setFollow(false));
     mapRef.current = map;
+    // A1.12 — Indicateur de mode hors ligne + compteur de tuiles en cache.
+    const updateOffline = () => {
+      setOffline(navigator.onLine === false);
+      countCachedTiles().then(setCachedCount).catch(() => undefined);
+    };
+    updateOffline();
+    window.addEventListener('online', updateOffline);
+    window.addEventListener('offline', updateOffline);
     startWatching();
     return () => {
+      window.removeEventListener('online', updateOffline);
+      window.removeEventListener('offline', updateOffline);
       watcherRef.current?.stop();
       watcherRef.current = null;
       accuracyRef.current = null;
@@ -188,6 +201,27 @@ export default function MapPage() {
       },
       { intervalMs: WATCH_INTERVAL_MS },
     );
+  };
+
+  /** A1.12 — Téléchargement d'une zone (ville) pour consultation hors ligne. */
+  const downloadZoneHandler = async () => {
+    if (zoneBusy) return;
+    const pos = userPos;
+    if (!pos) {
+      toast('Localisez-vous d\'abord pour télécharger la zone.', 'info');
+      return;
+    }
+    setZoneBusy(true);
+    try {
+      const zone = cityZoneAround(pos.lat, pos.lng, 5);
+      const saved = await downloadZone(zone);
+      toast(`${saved} tuiles enregistrées pour la zone.`, 'success');
+      setCachedCount(await countCachedTiles());
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setZoneBusy(false);
+    }
   };
 
   /** Recentrage demandé par l'utilisateur (bouton de localisation) : relance aussi le suivi. */
@@ -278,6 +312,16 @@ export default function MapPage() {
           </div>
           <div className="header-actions">
             <NotificationBell />
+            {/* A1.12 — Téléchargement de zone (ville) pour consultation hors ligne. */}
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={() => void downloadZoneHandler()}
+              disabled={zoneBusy}
+              data-testid="map-download-zone"
+              title="Télécharger la zone pour l'utiliser hors ligne"
+            >
+              {zoneBusy ? 'Téléchargement…' : '⬇ Zone'}
+            </button>
           </div>
         </div>
 

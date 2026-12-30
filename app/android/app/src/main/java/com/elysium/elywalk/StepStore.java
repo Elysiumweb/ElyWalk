@@ -19,6 +19,9 @@ public final class StepStore {
     private static final String KEY_TODAY = "today";
     private static final String KEY_LAST_SENSOR = "last_sensor";
     private static final String KEY_BATTERY_ASKED = "battery_asked";
+    /** A1.13 — objectif quotidien et série, synchronisés par le JS pour le widget. */
+    private static final String KEY_DAILY_GOAL = "daily_goal";
+    private static final String KEY_STREAK = "streak";
     /** Garde-fou : un delta absurde (capteur défaillant) est ignoré. */
     private static final long MAX_DELTA = 50_000L;
 
@@ -88,5 +91,25 @@ public final class StepStore {
 
     public static synchronized void markBatteryAsked(Context ctx) {
         prefs(ctx).edit().putBoolean(KEY_BATTERY_ASKED, true).apply();
+    }
+
+    /** A1.13 — objectif quotidien (synchronisé par le JS pour le widget). */
+    public static synchronized int getDailyGoal(Context ctx) {
+        return prefs(ctx).getInt(KEY_DAILY_GOAL, 10000);
+    }
+
+    public static synchronized void setDailyGoal(Context ctx, int goal) {
+        if (goal < 0) return;
+        prefs(ctx).edit().putInt(KEY_DAILY_GOAL, goal).apply();
+    }
+
+    /** A1.13 — série actuelle (synchronisée par le JS pour le widget). */
+    public static synchronized int getStreak(Context ctx) {
+        return prefs(ctx).getInt(KEY_STREAK, 0);
+    }
+
+    public static synchronized void setStreak(Context ctx, int streak) {
+        if (streak < 0) return;
+        prefs(ctx).edit().putInt(KEY_STREAK, streak).apply();
     }
 }

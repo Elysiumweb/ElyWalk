@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/LocaleContext';
 import BadgeGrid, { BadgePreview } from '../components/BadgeGrid';
 import LevelBadge from '../components/LevelBadge';
+import ProgramSection from '../components/progression/ProgramSection';
 import Sheet from '../components/Sheet';
 import NotificationBell from '../components/NotificationBell';
 import { getBestStreak, watchUserBadges } from '../lib/db';
@@ -97,6 +98,9 @@ export default function ProgressionPage() {
           Membre depuis {new Date(profile.createdAt).toLocaleDateString('fr-FR')}
         </div>
       </div>
+
+      {/* A1.9 — Programme de marche progressive. */}
+      <ProgramSection />
 
       {/*
         A12.1 — records personnels. Sans eux, l'écran ne montrait que des

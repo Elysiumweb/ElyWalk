@@ -100,13 +100,18 @@ export function activityTypeLabel(type: ActivityType): string {
 }
 
 /** Titre affiché : titre personnalisé sinon « Marche · lun. 21 oct. ». */
-export function sessionTitle(session: Pick<ActivitySession, 'type' | 'startedAt' | 'title'>): string {
+export function sessionTitle(
+  session: Pick<ActivitySession, 'type' | 'startedAt' | 'title'>,
+  locale?: 'fr' | 'en',
+): string {
   const custom = session.title?.trim();
   if (custom) return custom;
-  const date = new Date(session.startedAt).toLocaleDateString('fr-FR', {
+  const tag = locale === 'en' ? 'en-GB' : 'fr-FR';
+  const date = new Date(session.startedAt).toLocaleDateString(tag, {
     weekday: 'short', day: 'numeric', month: 'short',
   });
-  return `${activityTypeLabel(session.type)} · ${date}`;
+  const typeLabel = locale === 'en' ? (session.type === 'run' ? 'Run' : 'Walk') : activityTypeLabel(session.type);
+  return `${typeLabel} · ${date}`;
 }
 
 // ============ Qualité du signal GPS ============

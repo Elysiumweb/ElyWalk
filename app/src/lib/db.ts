@@ -54,6 +54,7 @@ import type {
   DailySteps,
   PartnerOffer,
   ChallengeDefinition,
+  CustomChallenge,
   UserChallenge,
   ActivitySession,
   ActivityPoint,
@@ -68,6 +69,7 @@ import type {
   CommunityEvent,
   ActivityPrivacySettings,
   ShareLink,
+  Locale,
 } from './types';
 
 // ============ Profil utilisateur ============
@@ -190,6 +192,18 @@ export async function updateDailyStepGoal(uid: string, goal: number): Promise<nu
 
 export async function updateUserFields(uid: string, fields: Partial<UserProfile>): Promise<void> {
   await updateDoc(doc(db, 'users', uid), fields as Record<string, unknown>);
+}
+
+/**
+ * A1.4 — langue préférée du compte.
+ *
+ * En plus de l'écriture sur le profil (consommée par le worker pour le
+ * format des notifications push), on synchronise la préférence **locale**
+ * de l'appareil : l'affichage suit immédiatement, et un retour sur un
+ * autre appareil du même compte retrouve la bonne langue.
+ */
+export async function updateProfileLocale(uid: string, locale: Locale): Promise<void> {
+  await updateDoc(doc(db, 'users', uid), { locale });
 }
 
 /**
@@ -674,6 +688,124 @@ export async function listMyChallenges(uid: string, challenges: ChallengeDefinit
     });
   }
   return result;
+}
+
+// ============ A1.8 — Défis personnels libres ============
+
+/** Crée un défi personnel libre (sans récompense ElyCoins). */
+export async function createCustomChallenge(
+  uid: string,
+  input: { title: string; metric: CustomChallenge['metric']; target: number; durationDays: number }
+): Promise<CustomChallenge> {
+  const startsAt = dateStr();
+  const startsDate = new Date(`${startsAt}T00:00:00`);
+  const endsDate = new Date(startsDate.getTime() + input.durationDays * 86400000);
+  const endsAt = dateStr(endsDate);
+  const challenge: CustomChallenge = {
+    id: `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    ownerUid: uid,
+    title: input.title.trim(),
+    metric: input.metric,
+    target: Math.max(1, Math.round(input.target)),
+    durationDays: Math.max(1, Math.round(input.durationDays)),
+    createdAt: Date.now(),
+    startsAt,
+    endsAt,
+  };
+  await setDoc(doc(db, 'users', uid, 'customChallenges', challenge.id), challenge);
+  return challenge;
+}
+
+/**
+ * Liste les défis personnels libres de l'utilisateur avec leur progression.
+ * Même mécanique que `listMyChallenges` : pas de récompense, uniquement
+ * un badge cosmétique à la réussite.
+ */
+export async function listCustomChallenges(uid: string): Promise<CustomChallenge[]> {
+  const [daily, profile] = await Promise.all([listMyDailySteps(uid, 400), getUserProfile(uid)]);
+  const docs = await getDocs(collection(db, 'users', uid, 'customChallenges'));
+  return docs.docs.map((d) => {
+    const ch = d.data() as CustomChallenge;
+    const ownDays = daily.filter((d) => d.date >= ch.startsAt && d.date <= ch.endsAt);
+    return { ...ch };
+  });
+}
+
+/**
+ * Calcule la progression d'un défi personnel (affichage).
+ * Ne écrit rien : la progression est dérivée, comme pour les défis globaux.
+ */
+export async function computeCustomChallengeProgress(
+  uid: string,
+  ch: CustomChallenge
+): Promise<{ progress: number; completed: boolean }> {
+  const [daily, profile] = await Promise.all([listMyDailySteps(uid, 400), getUserProfile(uid)]);
+  const ownDays = daily.filter((d) => d.date >= ch.startsAt && d.date <= ch.endsAt);
+  let progress = 0;
+  if (ch.metric === 'steps') progress = ownDays.reduce((sum, d) => sum + d.steps, 0);
+  if (ch.metric === 'activeDays') progress = ownDays.filter((d) => d.steps > 0).length;
+  if (ch.metric === 'streak') progress = profile?.streak || 0;
+  if (ch.metric === 'distance') {
+    // Distance : nécessite la longueur de foulée du profil.
+    const strideCm = profile?.strideLengthCm || 75;
+    progress = ownDays.reduce((sum, d) => sum + d.steps * strideCm / 100, 0) / 1000;
+  }
+  return { progress: Math.max(0, Math.round(progress)), completed: progress >= ch.target };
+}
+
+/**
+ * Marque un défi personnel comme réussi : **badge cosmétique uniquement**,
+ * aucun versement d'ElyCoins (anti-triche A1.8).
+ */
+export async function completeCustomChallenge(uid: string, challengeId: string): Promise<void> {
+  await updateDoc(doc(db, 'users', uid, 'customChallenges', challengeId), {
+    completed: true,
+    completedAt: Date.now(),
+  });
+  await unlockBadge(uid, 'challenge-first').catch(() => undefined);
+  const profile = await getUserProfile(uid);
+  if (profile) {
+    await createFeedItem(
+      profile,
+      'challenge',
+      'a terminé son défi personnel ! 🏆',
+      { challengeId }
+    ).catch(() => undefined);
+  }
+}
+
+/** Supprime un défi personnel. */
+export async function deleteCustomChallenge(uid: string, challengeId: string): Promise<void> {
+  await deleteDoc(doc(db, 'users', uid, 'customChallenges', challengeId));
+}
+
+// ============ A1.9 — Programmes de marche progressive ============
+
+/**
+ * Enregistre (ou met à jour) la progression du programme de marche de l'utilisateur.
+ *
+ * `currentWeek` est la semaine en cours (1-based) ; `validatedWeeks` le
+ * nombre de semaines déjà validées. La règle côté client : une semaine ne
+ * s'validate que si l'objectif quotidien de la semaine est atteint.
+ */
+export async function saveWalkingProgram(
+  uid: string,
+  progress: { programId: string; currentWeek: number; validatedWeeks: number; completed: boolean }
+): Promise<void> {
+  await setDoc(doc(db, 'users', uid, 'walkingProgram', progress.programId), {
+    ...progress,
+    updatedAt: Date.now(),
+  });
+}
+
+/** Lit la progression du programme (null si aucun programme démarré). */
+export async function getWalkingProgram(uid: string): Promise<{
+  programId: string; currentWeek: number; validatedWeeks: number; completed: boolean; updatedAt?: number;
+} | null> {
+  const snap = await getDoc(doc(db, 'users', uid, 'walkingProgram', 'current'));
+  return snap.exists() ? (snap.data() as {
+    programId: string; currentWeek: number; validatedWeeks: number; completed: boolean; updatedAt?: number;
+  }) : null;
 }
 
 /**

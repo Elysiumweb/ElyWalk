@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from './AuthContext';
+import { useI18n } from './LocaleContext';
 import { useToast } from '../components/Toast';
 import { watchIncomingRequests, watchRecentMessages, watchCommunityEvents, syncAlertSettings } from '../lib/db';
 import { eventDate } from '../lib/eventReminders';
@@ -94,6 +95,7 @@ function readStoredPosition(): { lat: number; lng: number } | null {
 export function AlertsProvider({ children }: { children: ReactNode }) {
   const { profile } = useAuth();
   const { toast } = useToast();
+  const { t, locale, formatDate } = useI18n();
   const navigate = useNavigate();
   const [inbox, setInbox] = useState<InAppAlert[]>([]);
   const [preferences, setPreferences] = useState<AlertPreferences>(DEFAULT_ALERT_PREFERENCES);
@@ -222,8 +224,8 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
             {
               key,
               kind: 'friend_request',
-              title: 'Nouvelle demande d’ami',
-              body: `${request.fromName} souhaite vous ajouter.`,
+              title: t('notif.friendRequest'),
+              body: locale === 'fr' ? `${request.fromName} souhaite vous ajouter.` : `${request.fromName} wants to add you.`,
               path: '/friends',
             },
             { toast: true },
@@ -260,8 +262,8 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
             {
               key,
               kind: 'event_nearby',
-              title: 'Rencontre près de vous',
-              body: `${event.title} · ${Math.round(distance / 100) / 10} km`,
+              title: t('notif.nearby'),
+              body: `${event.title} · ${(Math.round(distance / 100) / 10).toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-GB')} ${t('unit.km')}`,
               path: '/events',
             },
             { toast: true },
@@ -281,13 +283,13 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
           if (start - now > lead || start < now) continue;
           const key = `reminder:${event.id}:${event.date}:${prefs.eventReminderMinutes}`;
           if (seenRef.current.has(key)) continue;
-          const when = eventDate(event).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+          const when = formatDate(eventDate(event).getTime(), { dateStyle: 'short', timeStyle: 'short' });
           addAlert(
             {
               key,
               kind: 'event_reminder',
-              title: 'Votre rencontre commence bientôt',
-              body: `${event.title} · ${when} · ${event.location || event.establishmentName || 'Lieu dans ElyWalk'}`,
+              title: t('notif.eventStart'),
+              body: `${event.title} · ${when} · ${event.location || event.establishmentName || (locale === 'fr' ? 'Lieu dans ElyWalk' : 'Location in ElyWalk')}`,
               path: '/events',
             },
             { toast: true },

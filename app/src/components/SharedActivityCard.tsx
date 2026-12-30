@@ -1,5 +1,6 @@
 import { fmtNumber } from '../lib/coins';
 import { fmtDuration } from '../lib/activity';
+import { useI18n } from '../context/LocaleContext';
 
 /**
  * Aperçu d'une sortie telle que la voit **le destinataire d'un lien** (A7).
@@ -21,16 +22,6 @@ export interface SharedActivityView {
   caption?: string;
 }
 
-function formatDate(ts: number): string {
-  if (!Number.isFinite(ts) || ts <= 0) return 'Date inconnue';
-  return new Date(ts).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' });
-}
-
-function distanceLabel(meters: number): string {
-  if (!Number.isFinite(meters) || meters <= 0) return '—';
-  return meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(2).replace('.', ',')} km`;
-}
-
 export default function SharedActivityCard({
   activity,
   compact = false,
@@ -40,7 +31,20 @@ export default function SharedActivityCard({
   compact?: boolean;
   children?: React.ReactNode;
 }) {
-  const activityLabel = activity.type === 'run' ? 'Course' : 'Marche';
+  const { locale, formatDate, formatNumber } = useI18n();
+  const activityLabel = activity.type === 'run'
+    ? (locale === 'fr' ? 'Course' : 'Run')
+    : (locale === 'fr' ? 'Marche' : 'Walk');
+  const distanceLabel = (meters: number): string => {
+    if (!Number.isFinite(meters) || meters <= 0) return '—';
+    if (meters < 1000) return `${Math.round(meters)} m`;
+    return `${(meters / 1000).toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-GB', { maximumFractionDigits: 2 })} ${locale === 'fr' ? 'km' : 'km'}`;
+  };
+  const unknownDate = locale === 'fr' ? 'Date inconnue' : 'Unknown date';
+  const dateLabel = (ts: number) =>
+    Number.isFinite(ts) && ts > 0 ? formatDate(ts, { dateStyle: 'full', timeStyle: 'short' }) : unknownDate;
+  const label = (fr: string, en: string) => (locale === 'fr' ? fr : en);
+
   return (
     <div className={`shared-card ${compact ? 'shared-card-compact' : ''}`} data-testid="shared-activity-card">
       <div className="shared-card-brand">
@@ -50,27 +54,27 @@ export default function SharedActivityCard({
       </div>
       <h2 className="shared-card-title" data-testid="shared-activity-title">{activity.title}</h2>
       <p className="shared-card-meta">
-        {activity.ownerName ? `par ${activity.ownerName} · ` : ''}
-        {formatDate(activity.startedAt)}
+        {activity.ownerName ? `${locale === 'fr' ? 'par' : 'by'} ${activity.ownerName} · ` : ''}
+        {dateLabel(activity.startedAt)}
       </p>
       <div className="shared-card-stats" data-testid="shared-activity-stats">
         <div>
           <strong>{distanceLabel(activity.distanceM)}</strong>
-          <span>distance</span>
+          <span>{label('distance', 'distance')}</span>
         </div>
         <div>
           <strong>{fmtDuration(activity.durationSec)}</strong>
-          <span>durée</span>
+          <span>{label('durée', 'duration')}</span>
         </div>
         {activity.steps ? (
           <div>
-            <strong>{fmtNumber(activity.steps)}</strong>
-            <span>pas</span>
+            <strong>{formatNumber(activity.steps)}</strong>
+            <span>{label('pas', 'steps')}</span>
           </div>
         ) : (
           <div>
-            <strong>{activity.calories ? fmtNumber(activity.calories) : '—'}</strong>
-            <span>kcal</span>
+            <strong>{activity.calories ? formatNumber(activity.calories) : '—'}</strong>
+            <span>{label('kcal', 'kcal')}</span>
           </div>
         )}
       </div>

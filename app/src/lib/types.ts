@@ -2,6 +2,13 @@ export type Role = 'president' | 'copresident' | 'member';
 export type UnitSystem = 'metric' | 'imperial';
 export type ActivityType = 'walk' | 'run';
 
+/**
+ * A1.4 — langues de l'application. Définie ici (et non dans le contexte) pour
+ * que les types de données puissent référencer la langue du profil sans
+ * créer d'import circulaire avec le contexte React.
+ */
+export type Locale = 'fr' | 'en';
+
 export interface HealthProfile {
   weightKg?: number;
   heightCm?: number;
@@ -32,6 +39,15 @@ export interface UserProfile {
   paypalEmail: string | null;
   role: Role;
   createdAt: number;
+  /**
+   * A1.4 — langue préférée du compte.
+   *
+   * La préférence locale de l'appareil est **incomplète** : un compte peut
+   * changer de langue sur un autre téléphone, et les notifications push
+   * (envoyées par le worker) doivent suivre la langue du profil, pas celle
+   * de l'appareil courant. `null` = langue non définie (défaut : fr).
+   */
+  locale?: Locale | null;
   dailyStepGoal?: number;
   /**
    * A9 — objectif hebdomadaire (pas), 7 000 à 210 000, affiché sur l'accueil et
@@ -130,8 +146,32 @@ export interface DailySteps {
   validatedAt: number;
 }
 
-export type ChallengeKind = 'personal' | 'collective' | 'seasonal' | 'friend';
+export type ChallengeKind = 'personal' | 'collective' | 'seasonal' | 'friend' | 'custom';
 export type ChallengeMetric = 'steps' | 'streak' | 'activeDays' | 'distance';
+
+/**
+ * A1.8 — Défi personnel libre (création manuelle).
+ *
+ * S'ajoute aux défis du catalogue. **Sans récompense en ElyCoins** :
+ * anti-triche — le défi est purement cosmétique (badge de réussite).
+ */
+export interface CustomChallenge {
+  id: string;
+  ownerUid: string;
+  title: string;
+  metric: ChallengeMetric;
+  target: number;
+  /** Durée en jours (début = création). */
+  durationDays: number;
+  createdAt: number;
+  /** Date de début (ISO jour), calculée à la création. */
+  startsAt: string;
+  /** Date de fin (ISO jour), calculée à la création. */
+  endsAt: string;
+  /** Réussite reconnue (badge) — ne déclenche aucun versement. */
+  completed?: boolean;
+  completedAt?: number;
+}
 
 export interface ChallengeDefinition {
   id: string;

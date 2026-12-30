@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  A1.13 — Widget enrichi : plusieurs tailles (1×1, moyen, large avec 7 jours).
+
+  Le `resizeMode` permet à l'utilisateur de redimensionner horizontalement et
+  verticalement. `updatePeriodMillis` reste à 30 min (batterie).
+-->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="180dp"
-    android:minHeight="90dp"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/widget_steps"

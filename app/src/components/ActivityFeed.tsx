@@ -14,17 +14,18 @@ import {
 } from '../lib/db';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from './Toast';
+import { useI18n } from '../context/LocaleContext';
 import { hapticTap } from '../lib/haptics';
 
 function iconFor(type: string) {
   return ({ goal: '🎯', activity: '🏃', challenge: '🏆', badge: '🏅', streak: '🔥', friend: '🤝' } as Record<string,string>)[type] || '✦';
 }
-function timeAgo(ts:number){
+function timeAgo(ts:number, locale: 'fr' | 'en' = 'fr'){
   const s=Math.floor((Date.now()-ts)/1000);
-  if(s<60) return `il y a ${s}s`;
-  if(s<3600) return `il y a ${Math.floor(s/60)} min`;
-  if(s<86400) return `il y a ${Math.floor(s/3600)} h`;
-  return new Date(ts).toLocaleDateString('fr-FR');
+  if(s<60) return locale === 'fr' ? `il y a ${s}s` : `${s}s ago`;
+  if(s<3600) return locale === 'fr' ? `il y a ${Math.floor(s/60)} min` : `${Math.floor(s/60)} min ago`;
+  if(s<86400) return locale === 'fr' ? `il y a ${Math.floor(s/3600)} h` : `${Math.floor(s/3600)} h ago`;
+  return new Date(ts).toLocaleDateString(locale === 'fr' ? 'fr-FR' : 'en-GB');
 }
 
 /**
@@ -40,6 +41,7 @@ function timeAgo(ts:number){
 export default function ActivityFeed(){
   const { profile }=useAuth();
   const { toast }=useToast();
+  const { locale } = useI18n();
   const [items,setItems]=useState<ActivityFeedItem[]>([]);
   const [loading,setLoading]=useState(true);
   const [reactions,setReactions]=useState<Record<string, FeedReaction[]>>({});
@@ -121,7 +123,7 @@ export default function ActivityFeed(){
               <Avatar name={it.displayName} photoURL={it.photoURL} size={38} />
               <div className="row-main">
                 <div className="row-title" style={{fontSize:13}}><span style={{marginRight:6}}>{iconFor(it.type)}</span>{it.displayName} <span style={{color:'var(--muted)', fontWeight:400}}>{it.message}</span></div>
-                <div className="row-sub">{timeAgo(it.createdAt)}</div>
+                <div className="row-sub">{timeAgo(it.createdAt, locale)}</div>
               </div>
             </div>
             <div className="feed-actions">
