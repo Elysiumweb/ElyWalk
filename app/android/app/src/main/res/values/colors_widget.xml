@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A1.13 — Couleurs du widget (thème système clair / sombre).
+
+  Les ressources utilisent `?android:attr/colorBackground` etc. pour suivre
+  le thème, mais RemoteViews ne résout pas toujours ces attributs : on
+  définit donc deux jeux de couleurs via lesqualifications `values`
+  (clair) et `values-night` (sombre).
+-->
+<resources>
+    <!-- Thème clair (défaut) -->
+    <color name="widget_bg">#F2F0EB</color>
+    <color name="widget_text">#1A1A1C</color>
+    <color name="widget_text_muted">#6B665E</color>
+    <color name="widget_brand">#B08D3F</color>
+    <color name="widget_streak">#C75A2A</color>
+    <color name="widget_ring_progress">#B08D3F</color>
+    <color name="widget_ring_track">#D8D3C8</color>
+    <color name="widget_button_bg">#B08D3F</color>
+    <color name="widget_button_text">#FFFFFF</color>
+    <color name="widget_day_bg">#E4DFD5</color>
+    <color name="widget_day_text">#1A1A1C</color>
+    <color name="widget_day_text_muted">#6B665E</color>
+</resources>

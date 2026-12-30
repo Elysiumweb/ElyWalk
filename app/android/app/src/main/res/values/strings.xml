@@ -14,5 +14,20 @@
     <string name="tracking_notif_text">%1$s km · %2$d min</string>
     <string name="tracking_notif_paused_title">Sortie ElyWalk en pause</string>
     <string name="tracking_notif_paused_text">En pause · %1$s km · %2$d min</string>
-    <string name="widget_description">Compteur de pas ElyWalk</string>
+    <string name="widget_description">Compteur de pas, progression et série ElyWalk</string>
+    <!-- A1.13 — Widget enrichi -->
+    <string name="widget_brand">ELYWALK</string>
+    <string name="widget_goal">Objectif</string>
+    <string name="widget_goal_fmt">Objectif : %1$s pas</string>
+    <string name="widget_streak">Série</string>
+    <string name="widget_streak_fmt">🔥 %1$d jours</string>
+    <string name="widget_sortie">Sortie</string>
+    <string name="widget_week_title">7 derniers jours</string>
+    <!-- A1.1 — Scan de codes QR (repli natif ML Kit) -->
+    <string name="qr_scan_pointing">Pointez le code QR dans le cadre…</string>
+    <string name="qr_scan_title">Scanner un code QR</string>
+    <!-- A1.6 — Verrouillage biometrique -->
+    <string name="biometric_prompt_title">ElyWalk est verrouille</string>
+    <string name="biometric_prompt_subtitle">Confirmez votre identite pour continuer.</string>
+    <string name="biometric_prompt_cancel">Annuler</string>
 </resources>

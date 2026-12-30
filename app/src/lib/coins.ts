@@ -1,5 +1,12 @@
 import { STEP_TIERS, COINS_PER_EURO } from './constants';
-import type { HealthProfile } from './types';
+import type { HealthProfile, Locale } from './types';
+
+/** A1.4 — langue effective pour le formatage (valeur par défaut : français). */
+export function resolveLocale(input?: Locale | null): Locale {
+  return input === 'en' ? 'en' : 'fr';
+}
+
+const localeTag = (input?: Locale | null) => (resolveLocale(input) === 'fr' ? 'fr-FR' : 'en-GB');
 
 /** ElyCoins gagnés pour un nombre de pas quotidien donné. */
 export function coinsForSteps(steps: number): number {
@@ -28,9 +35,9 @@ export function nextStepTier(steps: number): { remaining: number; target: number
   return next ? { remaining: next.min - safe, target: next.min, coins: next.coins } : null;
 }
 
-export function formatDistance(meters: number, unit: 'metric' | 'imperial' = 'metric'): string {
+export function formatDistance(meters: number, unit: 'metric' | 'imperial' = 'metric', locale?: Locale | null): string {
   const value = unit === 'imperial' ? meters / 1609.344 : meters / 1000;
-  return `${value.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} ${unit === 'imperial' ? 'mi' : 'km'}`;
+  return `${value.toLocaleString(localeTag(locale), { maximumFractionDigits: 2 })} ${unit === 'imperial' ? 'mi' : 'km'}`;
 }
 
 export function formatHeight(cm: number, unit: 'metric' | 'imperial' = 'metric'): string {
@@ -45,22 +52,23 @@ export function coinsToEuros(coins: number): number {
 }
 
 /** Format d'affichage des ElyCoins (max 1 décimale). */
-export function fmtCoins(coins: number): string {
+export function fmtCoins(coins: number, locale?: Locale | null): string {
   const rounded = Math.round(coins * 10) / 10;
+  const tag = localeTag(locale);
   return Number.isInteger(rounded)
-    ? rounded.toLocaleString('fr-FR')
-    : rounded.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    ? rounded.toLocaleString(tag)
+    : rounded.toLocaleString(tag, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
-export function fmtEuros(coins: number): string {
-  return coinsToEuros(coins).toLocaleString('fr-FR', {
+export function fmtEuros(coins: number, locale?: Locale | null): string {
+  return coinsToEuros(coins).toLocaleString(localeTag(locale), {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }) + ' €';
 }
 
-export function fmtNumber(n: number): string {
-  return Math.floor(n).toLocaleString('fr-FR');
+export function fmtNumber(n: number, locale?: Locale | null): string {
+  return Math.floor(n).toLocaleString(localeTag(locale));
 }
 
 /** Date locale au format YYYY-MM-DD. */

@@ -973,3 +973,104 @@ img.podium-avatar {
 .event-cancelled { opacity: .72; }
 .event-change { padding: 8px; border-radius: 8px; background: rgba(232,131,122,.1); font-size: 12px; }
 @media (max-width: 480px) { .route-preview { height: 145px; } }
+
+/* A1.6 — Verrouillage de l'application (PIN / biométrique) */
+.app-lock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg);
+}
+.app-lock-card {
+  width: 100%;
+  max-width: 360px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 28px 24px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .28);
+  text-align: center;
+}
+.app-lock-emblem {
+  font-size: 40px;
+  margin-bottom: 10px;
+}
+.app-lock-title {
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 700;
+}
+.app-lock-sub {
+  margin: 0 0 20px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.app-lock-bio {
+  margin-bottom: 14px;
+}
+.app-lock-error {
+  color: var(--danger, #e8837a);
+  font-size: 13px;
+  margin: 8px 0 14px;
+}
+.app-lock-card .field {
+  text-align: left;
+}
+
+/* A1.5 — Exemption de batterie */
+.battery-status-ok { border-color: rgba(73, 170, 96, .35) !important; }
+.battery-status-warn { border-color: rgba(232, 131, 122, .35) !important; }
+
+/* A1.10 — Aide & support : FAQ */
+.faq-item {
+  border-bottom: 1px solid var(--border);
+  padding: 10px 0;
+}
+.faq-item:last-child { border-bottom: none; }
+.faq-item summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.faq-item summary::after {
+  content: '+';
+  font-size: 18px;
+  color: var(--gold);
+}
+.faq-item[open] summary::after { content: '−'; }
+.faq-item p { margin: 8px 0 0; }
+
+/* A1.10 — Lien d'aide dans les toasts d'erreur */
+.toast-help-link {
+  background: none;
+  border: none;
+  color: var(--gold);
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 14px;
+}
+
+/* A1.12 — Indicateur de mode hors ligne sur la carte */
+.ely-offline-indicator {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: 12px;
+  padding: 6px 12px;
+  border-radius: 16px;
+  pointer-events: none;
+  white-space: nowrap;
+}

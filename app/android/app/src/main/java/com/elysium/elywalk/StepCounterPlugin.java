@@ -122,6 +122,64 @@ public class StepCounterPlugin extends Plugin {
         call.resolve();
     }
 
+    /**
+     * A1.5 — État de l'exemption de batterie.
+     *
+     * `granted`  : l'application est exemptée (comptage fiable en arrière-plan) ;
+     * `denied`   : refusée ou inaccessible ;
+     * `unknown`  : le système ne permet pas de vérifier (appareil < Android 6,
+     *               ou constructeur sans support de l'intent).
+     */
+    @PluginMethod
+    public void getBatteryExemptionStatus(PluginCall call) {
+        JSObject ret = new JSObject();
+        String status = "unknown";
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+                String pkg = getContext().getPackageName();
+                if (pm != null) {
+                    status = pm.isIgnoringBatteryOptimizations(pkg) ? "granted" : "denied";
+                }
+            }
+        } catch (Exception ignored) {
+            // ROM sans support : on ne peut pas savoir.
+        }
+        ret.put("status", status);
+        call.resolve(ret);
+    }
+
+    /** A1.13 — Synchronise l'objectif quotidien pour le widget. */
+    @PluginMethod
+    public void setDailyGoal(PluginCall call) {
+        int goal = call.getInt("goal", 10000);
+        StepStore.setDailyGoal(getContext(), goal);
+        call.resolve();
+    }
+
+    /** A1.13 — Synchronise la série actuelle pour le widget. */
+    @PluginMethod
+    public void setStreak(PluginCall call) {
+        int streak = call.getInt("streak", 0);
+        StepStore.setStreak(getContext(), streak);
+        call.resolve();
+    }
+
+    /** A1.5 — Raccourci vers les réglages système de l'exemption. */
+    @PluginMethod
+    public void openBatterySettings(PluginCall call) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Intent i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(i);
+            }
+        } catch (Exception ignored) {
+            // Certaines ROM n'ont pas cet intent : instructions manuelles côté JS.
+        }
+        call.resolve();
+    }
+
     private void requestNeededPermissions(PluginCall call, String callback) {
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissionForAliases(new String[] { "activity", "notifications" }, call, callback);

@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useI18n } from '../context/LocaleContext';
 import { useToast } from '../components/Toast';
 import Sheet from '../components/Sheet';
 import ConfirmSheet from '../components/ConfirmSheet';
 import NotificationBell from '../components/NotificationBell';
 import Avatar from '../components/Avatar';
 import { getChallengeDefinitions } from '../lib/constants';
-import { claimChallengeReward, listMyChallenges, loadChallengeCatalog, createFriendChallenge, watchFriendChallenges, getFriendChallengeProgress, deleteFriendChallenge, watchFriendships, getProfiles } from '../lib/db';
-import type { ChallengeDefinition, UserChallenge, FriendChallenge, UserProfile } from '../lib/types';
+import { claimChallengeReward, listMyChallenges, loadChallengeCatalog, createFriendChallenge, watchFriendChallenges, getFriendChallengeProgress, deleteFriendChallenge, watchFriendships, getProfiles, createCustomChallenge, listCustomChallenges, computeCustomChallengeProgress, completeCustomChallenge, deleteCustomChallenge } from '../lib/db';
+import type { ChallengeDefinition, UserChallenge, FriendChallenge, UserProfile, CustomChallenge } from '../lib/types';
 import { fmtNumber } from '../lib/coins';
 
 function daysLeft(end: string): string {
@@ -22,7 +23,16 @@ export default function ChallengesPage() {
   const navigate = useNavigate();
   const [items, setItems] = useState<{ challenge: ChallengeDefinition; state: UserChallenge }[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'global'|'friends'>('global');
+  const { t, locale } = useI18n();
+  const [tab, setTab] = useState<'global'|'friends'|'personal'>('global');
+  const [customItems, setCustomItems] = useState<CustomChallenge[]>([]);
+  const [customProgress, setCustomProgress] = useState<Record<string, { progress: number; completed: boolean }>>({});
+  const [personalOpen, setPersonalOpen] = useState(false);
+  const [pTitle, setPTitle] = useState('30 000 pas cette semaine');
+  const [pMetric, setPMetric] = useState<CustomChallenge['metric']>('steps');
+  const [pTarget, setPTarget] = useState('30000');
+  const [pDuration, setPDuration] = useState('7');
+  const [pendingCustomDelete, setPendingCustomDelete] = useState<CustomChallenge|null>(null);
   const [friendChallenges, setFriendChallenges] = useState<FriendChallenge[]>([]);
   const [friendProgress, setFriendProgress] = useState<Record<string, { uid:string;displayName:string;photoURL?:string|null;progress:number;percent:number }[]>>({});
   const [createOpen, setCreateOpen]=useState(false);
@@ -62,6 +72,20 @@ export default function ChallengesPage() {
   }, [profile?.uid, toast]);
   useEffect(() => { load(); }, [load]);
 
+  const loadCustom = useCallback(async () => {
+    if (!profile) return;
+    try {
+      const customs = await listCustomChallenges(profile.uid);
+      setCustomItems(customs);
+      const next: Record<string, { progress: number; completed: boolean }> = {};
+      for (const ch of customs) {
+        next[ch.id] = await computeCustomChallengeProgress(profile.uid, ch);
+      }
+      setCustomProgress(next);
+    } catch { setCustomItems([]); }
+  }, [profile?.uid]);
+  useEffect(() => { loadCustom(); }, [loadCustom]);
+
   useEffect(()=>{
     if(!profile) return;
     const unsub=watchFriendChallenges(profile.uid, async (items)=>{
@@ -89,6 +113,51 @@ export default function ChallengesPage() {
     catch (e) { toast((e as Error).message, 'error'); }
   };
 
+  const onCreateCustom = async () => {
+    if (!profile) return;
+    const target = Number(pTarget);
+    const duration = Number(pDuration);
+    if (!target || target <= 0) { toast('Objectif invalide.', 'error'); return; }
+    if (!duration || duration <= 0) { toast('Durée invalide.', 'error'); return; }
+    setBusy(true);
+    try {
+      const ch = await createCustomChallenge(profile.uid, {
+        title: pTitle.trim() || t('challenges.createPersonal'),
+        metric: pMetric, target, durationDays: duration,
+      });
+      toast(t('challenges.create'), 'success');
+      setPersonalOpen(false);
+      setPTitle('30 000 pas cette semaine');
+      setPMetric('steps');
+      setPTarget('30000');
+      setPDuration('7');
+      await loadCustom();
+      void ch;
+    } catch (e) { toast((e as Error).message, 'error'); }
+    finally { setBusy(false); }
+  };
+
+  const onCompleteCustom = async (ch: CustomChallenge) => {
+    if (!profile) return;
+    try {
+      await completeCustomChallenge(profile.uid, ch.id);
+      toast(t('challenges.completeBadge'), 'success');
+      await loadCustom();
+    } catch (e) { toast((e as Error).message, 'error'); }
+  };
+
+  const onDeleteCustom = async () => {
+    if (!profile || !pendingCustomDelete?.id) return;
+    setBusy(true);
+    try {
+      await deleteCustomChallenge(profile.uid, pendingCustomDelete.id);
+      toast('Défi supprimé', 'info');
+      setPendingCustomDelete(null);
+      await loadCustom();
+    } catch (e) { toast((e as Error).message, 'error'); }
+    finally { setBusy(false); }
+  };
+
   const onCreateFriendChallenge=async()=>{
     if(!profile) return;
     if(selected.length===0){ toast('Sélectionnez au moins un ami','error'); return; }
@@ -106,6 +175,7 @@ export default function ChallengesPage() {
     <div className="screen-header"><div><h1 className="screen-title">Défis</h1><div className="screen-sub">Des objectifs datés, collectifs et saisonniers</div></div><div className="header-actions"><NotificationBell /><button className="btn btn-ghost btn-sm" onClick={() => navigate(-1)}>Retour</button></div></div>
     <div className="chip-row" style={{marginBottom:12}}>
       <button className={`chip ${tab==='global'?'chip-active':''}`} onClick={()=>setTab('global')}>Globaux</button>
+      <button className={`chip ${tab==='personal'?'chip-active':''}`} onClick={()=>setTab('personal')} data-testid="tab-personal">{t('challenges.personal')} {customItems.length>0 && `· ${customItems.length}`}</button>
       <button className={`chip ${tab==='friends'?'chip-active':''}`} onClick={()=>setTab('friends')}>Entre amis {friendChallenges.length>0 && `· ${friendChallenges.length}`}</button>
     </div>
     {tab==='global' && <>
@@ -126,6 +196,32 @@ export default function ChallengesPage() {
       </article>;
     })}
     </>}
+    {tab==='personal' && (
+      <div>
+        <div className="card" style={{display:'flex', flexDirection:'column', gap:10}}>
+          <div className="card-title">{t('challenges.personal')}</div>
+          <p className="card-help">{t('challenges.personalHint')}</p>
+          <button className="btn btn-gold" onClick={()=>setPersonalOpen(true)} data-testid="create-personal-challenge">+ {t('challenges.createPersonal')}</button>
+        </div>
+        {customItems.length===0 ? <div className="card empty-state"><div className="display">{t('challenges.noPersonal')}</div></div> : customItems.map(ch=>{
+          const prog=customProgress[ch.id] || { progress: 0, completed: false };
+          const percent = Math.min(100, prog.progress / ch.target * 100);
+          const metricLabel = t(`challenges.metric.${ch.metric}` as never);
+          const left = Math.ceil((new Date(`${ch.endsAt}T23:59:59`).getTime() - Date.now()) / 86400000);
+          return <article className={`challenge-card card ${prog.completed ? 'challenge-complete' : ''}`} key={ch.id} data-testid={`custom-challenge-${ch.id}`}>
+            <div className="challenge-top"><span className="challenge-icon">🎯</span><div className="row-main"><div className="challenge-kind">DÉFI PERSONNEL</div><h2>{ch.title}</h2></div><span className="challenge-reward">{t('challenges.noReward')}</span></div>
+            <p className="challenge-description">{metricLabel} · {left <= 0 ? 'En cours' : `${left} ${t('challenges.daysLeft')}`}</p>
+            <div className="challenge-progress"><div style={{ width: `${percent}%` }} /></div>
+            <div className="challenge-numbers"><span>{fmtNumber(prog.progress)} / {fmtNumber(ch.target)} {metricLabel}</span><span>{prog.completed ? t('challenges.completed') : `${Math.round(percent)} %`}</span></div>
+            {prog.completed
+              ? (ch.completed ? <p className="muted-xs" data-testid="custom-badge">{t('challenges.completeBadge')}</p>
+                             : <button className="btn btn-gold" onClick={() => onCompleteCustom(ch)} data-testid="custom-complete-button">{t('common.confirm')}</button>)
+              : null}
+            {!prog.completed && <button className="btn btn-ghost btn-sm" aria-label={`Supprimer ${ch.title}`} onClick={()=>setPendingCustomDelete(ch)}>✕</button>}
+          </article>;
+        })}
+      </div>
+    )}
     {tab==='friends' && (
       <div>
         <div className="card" style={{display:'flex', flexDirection:'column', gap:10}}>
@@ -171,7 +267,39 @@ export default function ChallengesPage() {
       <button className="btn btn-gold" onClick={onCreateFriendChallenge} disabled={busy||selected.length===0}>{busy?'Création...':'Lancer le défi ⚔️'}</button>
     </Sheet>
 
-      <ConfirmSheet
+      <Sheet open={personalOpen} onClose={()=>setPersonalOpen(false)} title={t('challenges.createPersonal')} testId="create-personal-sheet">
+      <div className="field"><label>{t('challenges.titleLabel')}</label><input className="input" value={pTitle} onChange={e=>setPTitle(e.target.value)} maxLength={60} placeholder={t('challenges.createPersonal')} data-testid="personal-title-input" /></div>
+      <div className="field"><label>{t('challenges.metric')}</label>
+        <select className="input" value={pMetric} onChange={e=>setPMetric(e.target.value as CustomChallenge['metric'])} data-testid="personal-metric-select">
+          <option value="steps">{t('challenges.metric.steps')}</option>
+          <option value="activeDays">{t('challenges.metric.activeDays')}</option>
+          <option value="distance">{t('challenges.metric.distance')}</option>
+          <option value="streak">{t('challenges.metric.streak')}</option>
+        </select>
+      </div>
+      <div className="field"><label>{t('challenges.objective')}</label><input className="input" type="number" value={pTarget} onChange={e=>setPTarget(e.target.value)} min={1} data-testid="personal-target-input" /></div>
+      <div className="field"><label>{t('challenges.duration')} ({t('challenges.durationDays')})</label><input className="input" type="number" value={pDuration} onChange={e=>setPDuration(e.target.value)} min={1} max={90} data-testid="personal-duration-input" /></div>
+      <p className="card-help" style={{ marginBottom: 10 }}>{t('challenges.noReward')}</p>
+      <button className="btn btn-gold" onClick={onCreateCustom} disabled={busy} data-testid="personal-create-button">{busy?'Création...':t('challenges.create')}</button>
+    </Sheet>
+
+    <ConfirmSheet
+        open={!!pendingCustomDelete}
+        onClose={() => setPendingCustomDelete(null)}
+        title={pendingCustomDelete ? `Supprimer « ${pendingCustomDelete.title} » ?` : 'Supprimer ce défi ?'}
+        danger
+        consequences={[
+          'Le défi personnel disparaît.',
+          'La progression enregistrée sur ce défi est perdue.',
+          'Les pas déjà validés restent comptés dans votre total.',
+        ]}
+        confirmLabel="Supprimer le défi"
+        busy={busy}
+        onConfirm={onDeleteCustom}
+        testId="delete-custom-challenge-sheet"
+      />
+
+    <ConfirmSheet
         open={!!pendingChallengeDelete}
         onClose={() => setPendingChallengeDelete(null)}
         title={pendingChallengeDelete ? `Supprimer « ${pendingChallengeDelete.title} » ?` : 'Supprimer ce défi ?'}

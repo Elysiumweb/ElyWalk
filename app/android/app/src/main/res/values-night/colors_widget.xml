@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A1.13 — Couleurs du widget en thème sombre. -->
+<resources>
+    <color name="widget_bg">#1A1A1C</color>
+    <color name="widget_text">#FFFFFF</color>
+    <color name="widget_text_muted">#98948A</color>
+    <color name="widget_brand">#D8CA82</color>
+    <color name="widget_streak">#E8837A</color>
+    <color name="widget_ring_progress">#D8CA82</color>
+    <color name="widget_ring_track">#3A3A3E</color>
+    <color name="widget_button_bg">#D8CA82</color>
+    <color name="widget_button_text">#1A1A1C</color>
+    <color name="widget_day_bg">#2A2A2E</color>
+    <color name="widget_day_text">#FFFFFF</color>
+    <color name="widget_day_text_muted">#98948A</color>
+</resources>

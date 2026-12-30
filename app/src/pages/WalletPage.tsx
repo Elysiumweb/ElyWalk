@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
+import { useI18n } from '../context/LocaleContext';
 import Sheet from '../components/Sheet';
 import { requestConversion, listMyWithdrawals, listMyTransactions } from '../lib/db';
 import { fmtCoins, fmtEuros, coinsToEuros } from '../lib/coins';
@@ -24,30 +25,29 @@ const QUICK_AMOUNTS = [
 const hintStyle = { color: 'var(--muted)', fontSize: 13 };
 const errorStyle = { color: 'var(--danger)', fontSize: 13, marginTop: 6 };
 
-const formatTime = (value: number) => new Date(value).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-
-const dayLabel = (value: number) => {
+/** A1.4 — libellé du jour (hors composant : dépend de la langue). */
+function dayLabel(value: number, isFr: boolean): string {
   const date = new Date(value);
   const today = new Date();
   const yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
-  if (date.toDateString() === today.toDateString()) return 'Aujourd’hui';
-  if (date.toDateString() === yesterday.toDateString()) return 'Hier';
-  return date.toLocaleDateString('fr-FR', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
+  const tag = isFr ? 'fr-FR' : 'en-GB';
+  if (date.toDateString() === today.toDateString()) return isFr ? 'Aujourd’hui' : 'Today';
+  if (date.toDateString() === yesterday.toDateString()) return isFr ? 'Hier' : 'Yesterday';
+  return new Date(value).toLocaleDateString(tag, {
+    weekday: 'long', day: 'numeric', month: 'long',
     ...(date.getFullYear() !== today.getFullYear() ? { year: 'numeric' as const } : {}),
   });
-};
+}
 
-function groupByDay<T extends { createdAt: number }>(items: T[]) {
+/** Groupe une liste par jour (A1.4 : indépendant du composant). */
+function groupByDay<T extends { createdAt: number }>(items: T[], isFr: boolean): { key: string; label: string; items: T[] }[] {
   const groups: { key: string; label: string; items: T[] }[] = [];
   items.forEach((item) => {
     const key = new Date(item.createdAt).toDateString();
     const last = groups[groups.length - 1];
     if (last && last.key === key) last.items.push(item);
-    else groups.push({ key, label: dayLabel(item.createdAt), items: [item] });
+    else groups.push({ key, label: dayLabel(item.createdAt, isFr), items: [item] });
   });
   return groups;
 }
@@ -55,6 +55,7 @@ function groupByDay<T extends { createdAt: number }>(items: T[]) {
 export default function WalletPage() {
   const { profile } = useAuth();
   const { toast } = useToast();
+  const { locale, t, formatDate, formatNumber } = useI18n();
   const navigate = useNavigate();
   const [paypalOpen, setPaypalOpen] = useState(false);
   const [donateOpen, setDonateOpen] = useState(false);
@@ -73,6 +74,7 @@ export default function WalletPage() {
   const missingCoins = Math.max(0, MIN_PAYPAL_COINS - balance);
   const canWithdraw = missingCoins === 0;
   const progress = Math.min(100, Math.round((balance / MIN_PAYPAL_COINS) * 100));
+  const isFr = locale === 'fr';
 
   const reload = () => {
     if (!profile) return;
@@ -94,16 +96,16 @@ export default function WalletPage() {
     setAttempted(true);
     const coins = Math.floor(Number(amount));
     if (!Number.isFinite(coins) || coins <= 0) {
-      toast('Saisissez un montant valide avant de confirmer.', 'error');
+      toast(isFr ? 'Saisissez un montant valide avant de confirmer.' : 'Enter a valid amount before confirming.', 'error');
       return;
     }
     if (type === 'paypal') {
       if (coins < MIN_PAYPAL_COINS) {
-        toast(`Minimum ${MIN_PAYPAL_COINS} ElyCoins (1 €) pour un retrait.`, 'error');
+        toast(isFr ? `Minimum ${MIN_PAYPAL_COINS} ElyCoins (1 €) pour un retrait.` : `Minimum ${MIN_PAYPAL_COINS} ElyCoins (€1) to withdraw.`, 'error');
         return;
       }
       if (!paypalEmail.includes('@')) {
-        toast('Renseignez une adresse PayPal valide.', 'error');
+        toast(isFr ? 'Renseignez une adresse PayPal valide.' : 'Enter a valid PayPal address.', 'error');
         return;
       }
     }
@@ -114,12 +116,12 @@ export default function WalletPage() {
     if (!profile) return;
     setBusy(true);
     try {
-      if (!coins || coins <= 0) throw new Error('Montant invalide.');
+      if (!coins || coins <= 0) throw new Error(isFr ? 'Montant invalide.' : 'Invalid amount.');
       if (type === 'paypal') {
         if (coins < MIN_PAYPAL_COINS) {
-          throw new Error(`Minimum ${MIN_PAYPAL_COINS} ElyCoins (1 €).`);
+          throw new Error(isFr ? `Minimum ${MIN_PAYPAL_COINS} ElyCoins (1 €).` : `Minimum ${MIN_PAYPAL_COINS} ElyCoins (€1).`);
         }
-        if (!paypalEmail.includes('@')) throw new Error('E-mail PayPal invalide.');
+        if (!paypalEmail.includes('@')) throw new Error(isFr ? 'E-mail PayPal invalide.' : 'Invalid PayPal e-mail.');
         await updateUserFields(profile.uid, { paypalEmail });
       }
       // Annonce avant le retrait (medium rectangle 300×250, Meta Audience Network).
@@ -127,8 +129,8 @@ export default function WalletPage() {
       await requestConversion(profile, type, coins, paypalEmail);
       toast(
         type === 'paypal'
-          ? `Demande de retrait de ${fmtEuros(coins)} envoyée !`
-          : `Merci pour votre donation de ${fmtCoins(coins)} EC à Elysium ! 💛`,
+          ? (isFr ? `Demande de retrait de ${fmtEuros(coins, locale)} envoyée !` : `Withdrawal request of ${fmtEuros(coins, locale)} sent!`)
+          : (isFr ? `Merci pour votre donation de ${fmtCoins(coins, locale)} EC à Elysium ! 💛` : `Thank you for your donation of ${fmtCoins(coins, locale)} EC to Elysium! 💛`),
         'success'
       );
       setPaypalOpen(false);
@@ -155,13 +157,13 @@ export default function WalletPage() {
   const amountValid = Number.isFinite(amountCoins) && amountCoins > 0;
   const amountError = (type: ConversionType) => {
     if (amount.trim() === '' && !attempted) return null;
-    if (!amountValid) return 'Saisissez un montant valide.';
-    if (type === 'paypal' && amountCoins < MIN_PAYPAL_COINS) return `Minimum ${MIN_PAYPAL_COINS} ElyCoins (1 €) pour un retrait.`;
-    if (amountCoins > balance) return `Ce montant dépasse votre solde de ${fmtCoins(balance)} EC.`;
+    if (!amountValid) return isFr ? 'Saisissez un montant valide.' : 'Enter a valid amount.';
+    if (type === 'paypal' && amountCoins < MIN_PAYPAL_COINS) return isFr ? `Minimum ${MIN_PAYPAL_COINS} ElyCoins (1 €) pour un retrait.` : `Minimum ${MIN_PAYPAL_COINS} ElyCoins (€1) to withdraw.`;
+    if (amountCoins > balance) return isFr ? `Ce montant dépasse votre solde de ${fmtCoins(balance, locale)} EC.` : `This amount exceeds your balance of ${fmtCoins(balance, locale)} EC.`;
     return null;
   };
   const emailError = (paypalEmail.trim() !== '' || attempted) && !paypalEmail.includes('@')
-    ? 'Renseignez une adresse PayPal valide.'
+    ? (isFr ? 'Renseignez une adresse PayPal valide.' : 'Enter a valid PayPal address.')
     : null;
   const paypalAmountError = amountError('paypal');
   const donateAmountError = amountError('donation');
@@ -175,7 +177,7 @@ export default function WalletPage() {
           className="chip"
           disabled={balance <= 0}
           onClick={() => setAmount(String(Math.floor(balance * q.ratio)))}
-          aria-label={`Utiliser ${q.label} du solde`}
+          aria-label={isFr ? `Utiliser ${q.label} du solde` : `Use ${q.label} of balance`}
           data-testid={`${prefix}-quick-amount-${q.id}`}
         >
           {q.label}
@@ -187,10 +189,10 @@ export default function WalletPage() {
   const transactionIcon = (type: CoinTransaction['type']) => ({ steps: '👟', ad: '▶', referral: '🤝', paypal: '↗', donation: '♥', partner: '✦', challenge: '🏆' }[type]);
 
   const statusBadge = (s: Withdrawal['status']) => {
-    if (s === 'paid') return <span className="badge badge-success">Payé</span>;
-    if (s === 'rejected') return <span className="badge badge-danger">Refusé</span>;
-    if (s === 'received') return <span className="badge badge-success">Reçue 💛</span>;
-    return <span className="badge badge-muted">En attente</span>;
+    if (s === 'paid') return <span className="badge badge-success">{isFr ? 'Payé' : 'Paid'}</span>;
+    if (s === 'rejected') return <span className="badge badge-danger">{isFr ? 'Refusé' : 'Rejected'}</span>;
+    if (s === 'received') return <span className="badge badge-success">{isFr ? 'Reçue 💛' : 'Received 💛'}</span>;
+    return <span className="badge badge-muted">{isFr ? 'En attente' : 'Pending'}</span>;
   };
 
   const dayHeading = (label: string) => (
@@ -199,24 +201,26 @@ export default function WalletPage() {
     </div>
   );
 
+  const formatTime = (value: number) => formatDate(value, { hour: '2-digit', minute: '2-digit' });
+
   return (
     <div className="screen" data-testid="wallet-screen">
       <div className="screen-header">
         <div>
-          <h1 className="screen-title">Portefeuille</h1>
-          <div className="screen-sub">Vos ElyCoins</div>
+          <h1 className="screen-title">{t('wallet.title')}</h1>
+          <div className="screen-sub">{isFr ? 'Vos ElyCoins' : 'Your ElyCoins'}</div>
         </div>
         <div className="header-actions"><NotificationBell /></div>
       </div>
 
       <div className="gold-card">
         <img src="/deco-2.webp" className="gc-deco" alt="" />
-        <div className="gc-label">Solde actuel</div>
+        <div className="gc-label">{t('wallet.balance')}</div>
         <div className="gc-balance" data-testid="wallet-balance">
-          {fmtCoins(balance)} <span style={{ fontSize: 17 }}>EC</span>
+          {fmtCoins(balance, locale)} <span style={{ fontSize: 17 }}>EC</span>
         </div>
         <div className="gc-euro" data-testid="wallet-euro-value">
-          ≈ {coinsToEuros(balance).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €
+          ≈ {formatNumber(coinsToEuros(balance), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €
         </div>
         {!isExcluded && (
           <div style={{ marginTop: 14 }} data-testid="withdraw-progress">
@@ -225,7 +229,7 @@ export default function WalletPage() {
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={progress}
-              aria-label="Progression vers le minimum de retrait"
+              aria-label={isFr ? 'Progression vers le minimum de retrait' : 'Progress to minimum withdrawal'}
               style={{ position: 'relative', height: 4, borderRadius: 4, overflow: 'hidden' }}
             >
               <div style={{ position: 'absolute', inset: 0, background: 'currentColor', opacity: 0.2 }} />
@@ -233,8 +237,8 @@ export default function WalletPage() {
             </div>
             <div className="gc-label" style={{ marginTop: 8 }} data-testid="withdraw-progress-label">
               {canWithdraw
-                ? 'Retrait disponible'
-                : `Il vous manque ${fmtCoins(missingCoins)} EC pour retirer (minimum ${fmtCoins(MIN_PAYPAL_COINS)} EC)`}
+                ? (isFr ? 'Retrait disponible' : 'Withdrawal available')
+                : (isFr ? `Il vous manque ${fmtCoins(missingCoins, locale)} EC pour retirer (minimum ${fmtCoins(MIN_PAYPAL_COINS, locale)} EC)` : `You need ${fmtCoins(missingCoins, locale)} EC more to withdraw (minimum ${fmtCoins(MIN_PAYPAL_COINS, locale)} EC)`)}
             </div>
           </div>
         )}
@@ -243,15 +247,15 @@ export default function WalletPage() {
       {isExcluded && (
         <div className="card" data-testid="president-excluded-notice">
           <p style={hintStyle}>
-            👑 En tant que {profile?.role === 'president' ? 'Président' : 'Co-Président'}, vous êtes
-            exclu de la conversion en argent et des avantages partenaires mais vos ElyCoins
-            comptent au classement ! Les donations restent possibles.
+            👑 {isFr
+              ? `En tant que ${profile?.role === 'president' ? 'Président' : 'Co-Président'}, vous êtes exclu de la conversion en argent et des avantages partenaires mais vos ElyCoins comptent au classement ! Les donations restent possibles.`
+              : `As ${profile?.role === 'president' ? 'President' : 'Co-President'}, you are excluded from cash conversion and partner benefits, but your ElyCoins count in the leaderboard! Donations remain possible.`}
           </p>
         </div>
       )}
 
       <div className="card wallet-actions">
-        <div className="card-title">Actions</div>
+        <div className="card-title">{isFr ? 'Actions' : 'Actions'}</div>
         {!isExcluded && (
           <>
             <button
@@ -262,23 +266,25 @@ export default function WalletPage() {
               aria-describedby={canWithdraw ? undefined : 'withdraw-disabled-reason'}
               data-testid="paypal-withdraw-button"
             >
-              Retirer via PayPal
+              {t('wallet.paypal')}
             </button>
             {!canWithdraw && (
               <p id="withdraw-disabled-reason" style={{ ...hintStyle, marginTop: 8 }} data-testid="withdraw-disabled-reason">
-                Retrait possible à partir de {fmtCoins(MIN_PAYPAL_COINS)} EC (1 €). Encore {fmtCoins(missingCoins)} EC à gagner.
+                {isFr
+                  ? `Retrait possible à partir de ${fmtCoins(MIN_PAYPAL_COINS, locale)} EC (1 €). Encore ${fmtCoins(missingCoins, locale)} EC à gagner.`
+                  : `Withdrawal available from ${fmtCoins(MIN_PAYPAL_COINS, locale)} EC (€1). ${fmtCoins(missingCoins, locale)} EC left to earn.`}
               </p>
             )}
           </>
         )}
         <div className="secondary-actions">
-          <button type="button" className="text-button" onClick={() => openSheet('donation')} data-testid="donate-button">Faire un don</button>
-          <button type="button" className="text-button" onClick={() => navigate('/partners')} data-testid="partner-offers-button">Offres partenaires</button>
+          <button type="button" className="text-button" onClick={() => openSheet('donation')} data-testid="donate-button">{isFr ? 'Faire un don' : 'Donate'}</button>
+          <button type="button" className="text-button" onClick={() => navigate('/partners')} data-testid="partner-offers-button">{isFr ? 'Offres partenaires' : 'Partner offers'}</button>
         </div>
       </div>
 
       <div className="card">
-        <div className="chip-row" role="tablist" aria-label="Historique du portefeuille">
+        <div className="chip-row" role="tablist" aria-label={isFr ? 'Historique du portefeuille' : 'Wallet history'}>
           <button
             type="button"
             role="tab"
@@ -287,7 +293,7 @@ export default function WalletPage() {
             onClick={() => setHistoryTab('tx')}
             data-testid="history-tab-transactions"
           >
-            Historique
+            {t('wallet.history')}
           </button>
           <button
             type="button"
@@ -297,20 +303,20 @@ export default function WalletPage() {
             onClick={() => setHistoryTab('wd')}
             data-testid="history-tab-withdrawals"
           >
-            Retraits &amp; dons
+            {isFr ? 'Retraits & dons' : 'Withdrawals & donations'}
           </button>
         </div>
 
         {historyTab === 'tx' &&
           (txLoading ? (
-            <Skeleton rows={4} label="Chargement de l’historique" />
+            <Skeleton rows={4} label={isFr ? 'Chargement de l’historique' : 'Loading history'} />
           ) : transactions.length === 0 ? (
             <div className="empty-state" data-testid="transactions-empty-state">
-              <div className="display">Aucune transaction</div>
-              Validez vos pas pour gagner vos premiers ElyCoins !
+              <div className="display">{t('wallet.noTransactions')}</div>
+              {isFr ? 'Validez vos pas pour gagner vos premiers ElyCoins !' : 'Validate your steps to earn your first ElyCoins!'}
             </div>
           ) : (
-            groupByDay(transactions).map((group) => (
+            groupByDay(transactions, isFr).map((group) => (
               <div key={group.key} data-testid="transaction-day-group">
                 {dayHeading(group.label)}
                 {group.items.map((t) => (
@@ -323,9 +329,9 @@ export default function WalletPage() {
                     <div
                       className="row-value"
                       style={{ color: t.coins >= 0 ? 'var(--success)' : 'var(--danger)', whiteSpace: 'nowrap' }}
-                      aria-label={`${t.coins >= 0 ? 'Gain de' : 'Dépense de'} ${fmtCoins(Math.abs(t.coins))} ElyCoins`}
+                      aria-label={`${isFr ? (t.coins >= 0 ? 'Gain de' : 'Dépense de') : (t.coins >= 0 ? 'Earned' : 'Spent')} ${fmtCoins(Math.abs(t.coins), locale)} ElyCoins`}
                     >
-                      {t.coins >= 0 ? '+' : ''}{fmtCoins(t.coins)} EC
+                      {t.coins >= 0 ? '+' : ''}{fmtCoins(t.coins, locale)} EC
                     </div>
                   </div>
                 ))}
@@ -335,23 +341,23 @@ export default function WalletPage() {
 
         {historyTab === 'wd' &&
           (wdLoading ? (
-            <Skeleton rows={3} label="Chargement des retraits et dons" />
+            <Skeleton rows={3} label={isFr ? 'Chargement des retraits et dons' : 'Loading withdrawals and donations'} />
           ) : withdrawals.length === 0 ? (
             <div className="empty-state" data-testid="withdrawals-empty-state">
-              <div className="display">Aucun retrait ni don</div>
+              <div className="display">{isFr ? 'Aucun retrait ni don' : 'No withdrawal or donation'}</div>
             </div>
           ) : (
-            groupByDay(withdrawals).map((group) => (
+            groupByDay(withdrawals, isFr).map((group) => (
               <div key={group.key} data-testid="withdrawal-day-group">
                 {dayHeading(group.label)}
                 {group.items.map((w) => (
                   <div className="list-row" key={w.id} data-testid="withdrawal-row">
                     <div className="row-main">
                       <div className="row-title" style={{ fontSize: 14 }}>
-                        {w.type === 'paypal' ? `PayPal · ${w.paypalEmail}` : w.type === 'donation' ? 'Donation Elysium' : 'Partenaire'}
+                        {w.type === 'paypal' ? `PayPal · ${w.paypalEmail}` : w.type === 'donation' ? (isFr ? 'Donation Elysium' : 'Elysium donation') : (isFr ? 'Partenaire' : 'Partner')}
                       </div>
                       <div className="row-sub">
-                        {fmtCoins(w.coins)} EC · {formatTime(w.createdAt)}
+                        {fmtCoins(w.coins, locale)} EC · {formatTime(w.createdAt)}
                       </div>
                     </div>
                     {statusBadge(w.status)}
@@ -363,13 +369,13 @@ export default function WalletPage() {
       </div>
 
       {/* Vrais formulaires : Entrée valide, libellés associés, saisie conservée en cas d'erreur (D06). */}
-      <Sheet open={paypalOpen} onClose={() => setPaypalOpen(false)} title="Retrait PayPal" testId="paypal-sheet">
+      <Sheet open={paypalOpen} onClose={() => setPaypalOpen(false)} title={t('wallet.paypal')} testId="paypal-sheet">
         <form noValidate onSubmit={(event) => { event.preventDefault(); void submit('paypal'); }}>
           <p style={{ ...hintStyle, marginBottom: 14 }}>
-            1000 ElyCoins = 1 €. Le paiement sera envoyé sur votre compte PayPal après validation.
+            {isFr ? '1000 ElyCoins = 1 €. Le paiement sera envoyé sur votre compte PayPal après validation.' : '1000 ElyCoins = €1. The payment will be sent to your PayPal account after validation.'}
           </p>
           <div className="field">
-            <label htmlFor="paypal-email">E-mail du compte PayPal</label>
+            <label htmlFor="paypal-email">{isFr ? 'E-mail du compte PayPal' : 'PayPal account e-mail'}</label>
             <input
               id="paypal-email"
               className="input"
@@ -387,7 +393,7 @@ export default function WalletPage() {
             )}
           </div>
           <div className="field">
-            <label htmlFor="paypal-amount">ElyCoins à convertir (min. {MIN_PAYPAL_COINS})</label>
+            <label htmlFor="paypal-amount">{isFr ? `ElyCoins à convertir (min. ${MIN_PAYPAL_COINS})` : `ElyCoins to convert (min. ${MIN_PAYPAL_COINS})`}</label>
             <input
               id="paypal-amount"
               className="input"
@@ -405,24 +411,24 @@ export default function WalletPage() {
             ) : (
               <div id="paypal-amount-hint" style={{ ...hintStyle, marginTop: 6 }} data-testid="paypal-amount-euros">
                 {amountValid
-                  ? <span style={{ color: 'var(--gold)' }}>Vous recevrez {fmtEuros(amountCoins)}</span>
-                  : `Solde disponible : ${fmtCoins(balance)} EC`}
+                  ? <span style={{ color: 'var(--gold)' }}>{isFr ? `Vous recevrez ${fmtEuros(amountCoins, locale)}` : `You will receive ${fmtEuros(amountCoins, locale)}`}</span>
+                  : `${isFr ? 'Solde disponible :' : 'Available balance:'} ${fmtCoins(balance, locale)} EC`}
               </div>
             )}
           </div>
           <button className="btn btn-gold" type="submit" disabled={busy} data-testid="confirm-paypal-button">
-            {busy ? '…' : 'Demander le retrait'}
+            {busy ? '…' : (isFr ? 'Demander le retrait' : 'Request withdrawal')}
           </button>
         </form>
       </Sheet>
 
-      <Sheet open={donateOpen} onClose={() => setDonateOpen(false)} title="Donation à Elysium" testId="donate-sheet">
+      <Sheet open={donateOpen} onClose={() => setDonateOpen(false)} title={isFr ? 'Donation à Elysium' : 'Donation to Elysium'} testId="donate-sheet">
         <form noValidate onSubmit={(event) => { event.preventDefault(); void submit('donation'); }}>
           <p style={{ ...hintStyle, marginBottom: 14 }}>
-            Transformez vos ElyCoins en soutien direct à l’association Elysium. 💛
+            {isFr ? 'Transformez vos ElyCoins en soutien direct à l’association Elysium. 💛' : 'Turn your ElyCoins into direct support for the Elysium association. 💛'}
           </p>
           <div className="field">
-            <label htmlFor="donate-amount">ElyCoins à donner</label>
+            <label htmlFor="donate-amount">{isFr ? 'ElyCoins à donner' : 'ElyCoins to donate'}</label>
             <input
               id="donate-amount"
               className="input"
@@ -440,13 +446,13 @@ export default function WalletPage() {
             ) : (
               <div id="donate-amount-hint" style={{ ...hintStyle, marginTop: 6 }} data-testid="donate-amount-euros">
                 {amountValid
-                  ? <span style={{ color: 'var(--gold)' }}>Soit un don d’une valeur de {fmtEuros(amountCoins)}</span>
-                  : `Solde disponible : ${fmtCoins(balance)} EC`}
+                  ? <span style={{ color: 'var(--gold)' }}>{isFr ? `Soit un don d’une valeur de ${fmtEuros(amountCoins, locale)}` : `A donation worth ${fmtEuros(amountCoins, locale)}`}</span>
+                  : `${isFr ? 'Solde disponible :' : 'Available balance:'} ${fmtCoins(balance, locale)} EC`}
               </div>
             )}
           </div>
           <button className="btn btn-gold" type="submit" disabled={busy} data-testid="confirm-donate-button">
-            {busy ? '…' : 'Faire le don'}
+            {busy ? '…' : (isFr ? 'Faire le don' : 'Donate')}
           </button>
         </form>
       </Sheet>
@@ -454,22 +460,22 @@ export default function WalletPage() {
       {/* Confirmation structurée : le résultat est annoncé avant validation (débit, montant, délai). */}
       <ConfirmSheet
         open={!!pending}
-        title={pending?.type === 'donation' ? 'Confirmer la donation' : 'Confirmer le retrait'}
+        title={pending?.type === 'donation' ? (isFr ? 'Confirmer la donation' : 'Confirm donation') : (isFr ? 'Confirmer le retrait' : 'Confirm withdrawal')}
         danger
         busy={busy}
-        confirmLabel={pending?.type === 'donation' ? 'Donner ces ElyCoins' : 'Demander le retrait'}
+        confirmLabel={pending?.type === 'donation' ? (isFr ? 'Donner ces ElyCoins' : 'Donate these ElyCoins') : (isFr ? 'Demander le retrait' : 'Request withdrawal')}
         consequences={
           pending
             ? pending.type === 'donation'
               ? [
-                  `${fmtCoins(pending.coins)} ElyCoins seront définitivement débités de votre solde.`,
-                  'Les ElyCoins donnés ne peuvent pas être récupérés ni convertis en euros.',
-                  'La donation soutient directement l’association Elysium.',
+                  `${fmtCoins(pending.coins, locale)} ElyCoins seront définitivement débités de votre solde.`,
+                  isFr ? 'Les ElyCoins donnés ne peuvent pas être récupérés ni convertis en euros.' : 'Donated ElyCoins cannot be recovered or converted to euros.',
+                  isFr ? 'La donation soutient directement l’association Elysium.' : 'The donation directly supports the Elysium association.',
                 ]
               : [
-                  `${fmtCoins(pending.coins)} ElyCoins seront débités (soit ${fmtEuros(pending.coins)}).`,
-                  `Le paiement sera envoyé à ${paypalEmail || 'votre compte PayPal'} après traitement.`,
-                  'Le délai de traitement dépend de PayPal ; vous serez notifié du résultat.',
+                  `${fmtCoins(pending.coins, locale)} ElyCoins seront débités (soit ${fmtEuros(pending.coins, locale)}).`,
+                  isFr ? `Le paiement sera envoyé à ${paypalEmail || 'votre compte PayPal'} après traitement.` : `The payment will be sent to ${paypalEmail || 'your PayPal account'} after processing.`,
+                  isFr ? 'Le délai de traitement dépend de PayPal ; vous serez notifié du résultat.' : 'Processing time depends on PayPal; you will be notified of the result.',
                 ]
             : []
         }

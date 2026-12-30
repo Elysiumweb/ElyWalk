@@ -17,6 +17,10 @@ interface NativeStepCounterPlugin {
   checkPermission(): Promise<{ status: 'granted' | 'denied' | 'prompt' }>;
   requestPermission(): Promise<{ status: 'granted' | 'denied' | 'prompt' }>;
   requestBatteryExemption(): Promise<void>;
+  getBatteryExemptionStatus(): Promise<{ status: 'granted' | 'denied' | 'unknown' }>;
+  openBatterySettings(): Promise<void>;
+  setDailyGoal(goal: number): Promise<void>;
+  setStreak(streak: number): Promise<void>;
   addListener(
     eventName: 'steps',
     listenerFunc: (data: { todaySteps: number }) => void
@@ -70,6 +74,64 @@ class PedometerService {
     }
   }
 
+  /**
+   * A1.5 — État de l'exemption de batterie.
+   *
+   * `granted`  : exemptée (comptage fiable en arrière-plan) ;
+   * `denied`   : refusée ou inaccessible ;
+   * `unknown`  : le système ne permet pas de vérifier (appareil < Android 6
+   *               ou constructeur sans support de l'intent).
+   */
+  async batteryExemptionStatus(): Promise<'granted' | 'denied' | 'unknown'> {
+    if (!this.isNative()) return 'unknown';
+    try {
+      const r = await Native.getBatteryExemptionStatus();
+      return r.status || 'unknown';
+    } catch {
+      return 'unknown';
+    }
+  }
+
+  /** A1.5 — Demande l'exemption (après l'écran d'explication). */
+  async requestBatteryExemption(): Promise<void> {
+    if (!this.isNative()) return;
+    try {
+      await Native.requestBatteryExemption();
+    } catch {
+      // ignore
+    }
+  }
+
+  /** A1.5 — Raccourci vers les réglages système de l'exemption. */
+  async openBatterySettings(): Promise<void> {
+    if (!this.isNative()) return;
+    try {
+      await Native.openBatterySettings();
+    } catch {
+      // ignore
+    }
+  }
+
+  /** A1.13 — Synchronise l'objectif quotidien pour le widget natif. */
+  async syncDailyGoal(goal: number): Promise<void> {
+    if (!this.isNative()) return;
+    try {
+      await Native.setDailyGoal(Math.round(goal));
+    } catch {
+      // ignore
+    }
+  }
+
+  /** A1.13 — Synchronise la série actuelle pour le widget natif. */
+  async syncStreak(streak: number): Promise<void> {
+    if (!this.isNative()) return;
+    try {
+      await Native.setStreak(Math.round(streak));
+    } catch {
+      // ignore
+    }
+  }
+
   /** Démarre le service natif (permission déjà accordée). */
   async start(): Promise<void> {
     if (!this.isNative() || this.started) return;
@@ -84,7 +146,9 @@ class PedometerService {
       this.todaySteps = Number(r.todaySteps) || 0;
       this.started = true;
       this.notify();
-      Native.requestBatteryExemption().catch(() => undefined);
+      // A1.5 — l'exemption de batterie n'est **plus** demandée automatiquement
+      // (dialogue système sans contexte). Elle est demandée depuis l'écran
+      // d'explication (voir components/settings/BatterySection).
       if (!this.appHandle) {
         this.appHandle = await CapApp.addListener('appStateChange', ({ isActive }) => {
           if (isActive) this.loadPersisted();

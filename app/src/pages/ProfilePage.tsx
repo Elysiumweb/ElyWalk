@@ -20,6 +20,7 @@ import NotificationBell from '../components/NotificationBell';
 import { useAlerts } from '../context/AlertsContext';
 import ConfirmSheet from '../components/ConfirmSheet';
 import BlockedAccounts from '../components/BlockedAccounts';
+import SecuritySection from '../components/settings/SecuritySection';
 
 export default function ProfilePage() {
   const { profile } = useAuth();
@@ -346,6 +347,9 @@ export default function ProfilePage() {
       </div>
 
 
+      {/* A1.6 — Verrouillage de l'application (PIN / biométrique). */}
+      <SecuritySection />
+
       <div className="card" data-testid="profile-account-shortcut">
         <div className="card-title">Compte & données</div>
         <p className="card-help">
@@ -354,6 +358,10 @@ export default function ProfilePage() {
         </p>
         <button className="btn btn-outline" onClick={() => navigate('/settings')} data-testid="profile-account-settings">
           Ouvrir les réglages du compte
+        </button>
+        <div className="section-gap" />
+        <button className="btn btn-outline" onClick={() => navigate('/help')} data-testid="profile-help-link">
+          ❓ Aide & support
         </button>
         <div className="section-gap" />
         <a className="btn btn-outline" href={DATA_DELETION_URL} target="_blank" rel="noopener noreferrer">Supprimer une partie de mes données</a>

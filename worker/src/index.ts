@@ -182,6 +182,77 @@ const fInt = (v: number) => ({ integerValue: String(Math.round(v)) });
 const fDouble = (v: number) => ({ doubleValue: v });
 
 // ---------------------------------------------------------------------------
+// A1.4 — Localisation des notifications push
+//
+// Les notifications sont envoyées par le worker : sans dictionnaire côté
+// worker, elles étaient **toujours en français**, même pour un compte
+// ayant choisi l'anglais. Les titres/corps des messages système passent
+// donc par `pushText`, qui lit la langue du profil (`users/{uid}.locale`)
+// et reformatte les nombres/dates dans cette langue.
+// ---------------------------------------------------------------------------
+type PushLocale = 'fr' | 'en';
+
+const PUSH_MESSAGES: Record<PushLocale, Record<string, string>> = {
+  fr: {
+    'friendRequest.title': 'Nouvelle demande d’ami',
+    'friendRequest.body': (n: string) => `${n || 'Quelqu’un'} souhaite vous ajouter.`,
+    'withdrawal.title': 'Retrait ElyWalk',
+    'withdrawal.paid': (e: string) => `Votre retrait de ${e} € a été effectué.`,
+    'withdrawal.rejected': 'Votre demande de retrait a été refusée (montant recrédité).',
+    'eventStart.title': 'Votre rencontre commence bientôt',
+    'eventStart.body': (t: string, when: string, l: string) => `${t} · ${when}${l ? ` · ${l}` : ''}`,
+    'nearby.title': 'Rencontre près de vous',
+    'nearby.body': (t: string, km: string, l: string) => `${t} · à ${km} km${l ? ` · ${l}` : ''}`,
+    'message.title': (n: string) => `Message de ${n}`,
+    'message.body': 'Vous a envoyé un message.',
+    'reaction.title': (n: string) => `${n} vous encourage`,
+    'reaction.body': (e: string, m: string) => `${e}${m ? ` ${m}` : ' Bravo pour ta marche !'}`,
+    'weeklyRecap.title': 'Ton récap de la semaine',
+  },
+  en: {
+    'friendRequest.title': 'New friend request',
+    'friendRequest.body': (n: string) => `${n || 'Someone'} wants to add you.`,
+    'withdrawal.title': 'ElyWalk withdrawal',
+    'withdrawal.paid': (e: string) => `Your withdrawal of ${e} € has been processed.`,
+    'withdrawal.rejected': 'Your withdrawal request was rejected (amount refunded).',
+    'eventStart.title': 'Your meetup starts soon',
+    'eventStart.body': (t: string, when: string, l: string) => `${t} · ${when}${l ? ` · ${l}` : ''}`,
+    'nearby.title': 'Meetup near you',
+    'nearby.body': (t: string, km: string, l: string) => `${t} · ${km} km away${l ? ` · ${l}` : ''}`,
+    'message.title': (n: string) => `Message from ${n}`,
+    'message.body': 'Sent you a message.',
+    'reaction.title': (n: string) => `${n} is cheering for you`,
+    'reaction.body': (e: string, m: string) => `${e}${m ? ` ${m}` : ' Great walk!'}`,
+    'weeklyRecap.title': 'Your weekly recap',
+  },
+};
+
+/** Formate un nombre selon la langue du profil. */
+const pushNumber = (locale: PushLocale) => new Intl.NumberFormat(locale === 'fr' ? 'fr-FR' : 'en-GB');
+/** Formate une date selon la langue du profil (heure de Paris). */
+const pushDate = (locale: PushLocale, ms: number) =>
+  new Intl.DateTimeFormat(locale === 'fr' ? 'fr-FR' : 'en-GB', {
+    timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short',
+  }).format(ms);
+
+/** Lit la langue du profil (`users/{uid}.locale`), par défaut le français. */
+function localeOf(fields: Record<string, unknown>): PushLocale {
+  const raw = (fields.locale as { stringValue?: string } | undefined)?.stringValue;
+  return raw === 'en' ? 'en' : 'fr';
+}
+
+/** Titre/corps d'une notification système, dans la langue du profil. */
+function pushText(locale: PushLocale, key: string, ...args: string[]): string {
+  const entry = PUSH_MESSAGES[locale][key];
+  if (!entry) return PUSH_MESSAGES.fr[key] || key;
+  try {
+    return typeof entry === 'function' ? (entry as (...a: string[]) => string)(...args) : entry;
+  } catch {
+    return entry as string;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // F05 — Play Integrity
 // ---------------------------------------------------------------------------
 interface IntegrityVerdict {
@@ -634,8 +705,9 @@ async function processEventAlerts(sa: ServiceAccount): Promise<{ processed: numb
         if (start - now <= lead && start > now) {
           const key = `reminder:${event.id}:${start}`;
           if (!notified.includes(key)) {
-            const when = new Date(start).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' });
-            const res = await sendToUser(sa, uid, 'Votre rencontre commence bientôt', `${event.title} · ${when}${event.location ? ` · ${event.location}` : ''}`, {
+            const locale = localeOf(fields);
+            const when = pushDate(locale, start);
+            const res = await sendToUser(sa, uid, pushText(locale, 'eventStart.title'), pushText(locale, 'eventStart.body', event.title, when, event.location), {
               type: 'event',
               eventId: event.id,
             });
@@ -655,8 +727,9 @@ async function processEventAlerts(sa: ServiceAccount): Promise<{ processed: numb
         if (distance <= prefs.nearbyRadiusKm * 1000) {
           const key = `nearby:${event.id}:${start}`;
           if (!notified.includes(key)) {
-            const km = Math.round(distance / 100) / 10;
-            const res = await sendToUser(sa, uid, 'Rencontre près de vous', `${event.title} · à ${km} km${event.location ? ` · ${event.location}` : ''}`, {
+            const locale = localeOf(fields);
+            const km = (Math.round(distance / 100) / 10).toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-GB');
+            const res = await sendToUser(sa, uid, pushText(locale, 'nearby.title'), pushText(locale, 'nearby.body', event.title, km, event.location), {
               type: 'event',
               eventId: event.id,
             });
@@ -705,7 +778,8 @@ async function processNotifications(sa: ServiceAccount): Promise<{ processed: nu
     const to = (doc.fields.to as { stringValue?: string })?.stringValue;
     const fromName = (doc.fields.fromName as { stringValue?: string })?.stringValue;
     if (to) {
-      const r = await sendToUser(sa, to, 'Nouvelle demande d’ami', `${fromName || 'Quelqu’un'} souhaite vous ajouter.`, {
+      const r = await sendToUser(sa, to, pushText(localeOf(doc.fields), 'friendRequest.title'),
+        pushText(localeOf(doc.fields), 'friendRequest.body', fromName || ''), {
         type: 'friend_request',
       });
       sent += r.sent;
@@ -739,11 +813,13 @@ async function processNotifications(sa: ServiceAccount): Promise<{ processed: nu
     const euros = (doc.fields.euros as { doubleValue?: number; integerValue?: string })?.doubleValue
       ?? Number((doc.fields.euros as { integerValue?: string })?.integerValue ?? 0);
     if (uid) {
+      const locale = localeOf(doc.fields);
+      const n = pushNumber(locale);
       const bodyText =
         status === 'paid'
-          ? `Votre retrait de ${euros} € a été effectué.`
-          : 'Votre demande de retrait a été refusée (montant recrédité).';
-      const r = await sendToUser(sa, uid, 'Retrait ElyWalk', bodyText, { type: 'withdrawal', status: status || '' });
+          ? pushText(locale, 'withdrawal.paid', n.format(euros))
+          : pushText(locale, 'withdrawal.rejected');
+      const r = await sendToUser(sa, uid, pushText(locale, 'withdrawal.title'), bodyText, { type: 'withdrawal', status: status || '' });
       sent += r.sent;
     }
     await patchFields(sa, doc.name, { notified: fBool(true) });
@@ -794,8 +870,9 @@ async function processNotifications(sa: ServiceAccount): Promise<{ processed: nu
     const fromName = (fields.fromName as { stringValue?: string })?.stringValue || 'Un ami';
     const text = (fields.text as { stringValue?: string })?.stringValue || 'Vous a envoyé un message.';
     if (to && from && await allowSocialPush(to)) {
-      const result = await sendToUser(sa, to, `Message de ${fromName}`,
-        text.replace(/\s+/g, ' ').trim().slice(0, 180) || 'Vous a envoyé un message.',
+      const locale = localeOf(fields);
+      const result = await sendToUser(sa, to, pushText(locale, 'message.title', fromName),
+        text.replace(/\s+/g, ' ').trim().slice(0, 180) || pushText(locale, 'message.body'),
         { type: 'message', fromUid: from, conversationUid: from, messageId: doc.name.split('/').pop() || '' });
       sent += result.sent;
     }
@@ -816,8 +893,9 @@ async function processNotifications(sa: ServiceAccount): Promise<{ processed: nu
     const emoji = (fields.emoji as { stringValue?: string })?.stringValue || '👏';
     const message = (fields.message as { stringValue?: string })?.stringValue || '';
     if (to && from && await allowSocialPush(to)) {
-      const bodyText = `${emoji}${message ? ` ${message}` : ' Bravo pour ta marche !'}`.slice(0, 180);
-      const result = await sendToUser(sa, to, `${fromName} vous encourage`, bodyText,
+      const locale = localeOf(fields);
+      const bodyText = pushText(locale, 'reaction.body', emoji, message).slice(0, 180);
+      const result = await sendToUser(sa, to, pushText(locale, 'reaction.title', fromName), bodyText,
         { type: 'reaction', fromUid: from, reactionId: doc.name.split('/').pop() || '' });
       sent += result.sent;
     }
@@ -862,16 +940,19 @@ function mondayKey(date: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-const frNumber = new Intl.NumberFormat('fr-FR');
-
-/** Corps du push : même formulation que l'écran d'accueil. */
-function weeklyRecapBody(total: number, target: number): string {
+/** Corps du push : même formulation que l'écran d'accueil, dans la langue du profil. */
+function weeklyRecapBody(total: number, target: number, locale: PushLocale = 'fr'): string {
+  const n = pushNumber(locale);
   if (total >= target) {
-    return `Objectif de la semaine atteint : ${frNumber.format(total)} pas sur ${frNumber.format(target)}. Bravo !`;
+    return locale === 'fr'
+      ? `Objectif de la semaine atteint : ${n.format(total)} pas sur ${n.format(target)}. Bravo !`
+      : `Weekly goal reached: ${n.format(total)} of ${n.format(target)} steps. Great job!`;
   }
   const remaining = target - total;
   const minutes = Math.max(1, Math.round((remaining * 0.75) / (4800 / 60)));
-  return `Il te reste ${frNumber.format(remaining)} pas cette semaine, soit ${minutes} min de marche, pour atteindre ton objectif de ${frNumber.format(target)} pas.`;
+  return locale === 'fr'
+    ? `Il te reste ${n.format(remaining)} pas cette semaine, soit ${minutes} min de marche, pour atteindre ton objectif de ${n.format(target)} pas.`
+    : `You have ${n.format(remaining)} steps left this week, about ${minutes} min of walking, to reach your goal of ${n.format(target)} steps.`;
 }
 
 async function readDoc(sa: ServiceAccount, relPath: string): Promise<Record<string, unknown> | null> {
@@ -948,7 +1029,8 @@ async function processWeeklyRecap(sa: ServiceAccount, now = new Date()): Promise
     const target = Number(goalField?.integerValue ?? 0) || DEFAULT_WEEKLY_STEP_GOAL;
     try {
       const total = await weeklySteps(sa, uid, weekStartMs);
-      const result = await sendToUser(sa, uid, 'Ton récap de la semaine', weeklyRecapBody(total, target), {
+      const locale = localeOf(fields);
+      const result = await sendToUser(sa, uid, pushText(locale, 'weeklyRecap.title'), weeklyRecapBody(total, target, locale), {
         type: 'weekly_recap',
         steps: String(total),
         goal: String(target),

@@ -64,6 +64,20 @@ dependencies {
     // Localisation fusionnée pour la sortie GPS en arrière-plan (service natif).
     implementation 'com.google.android.gms:play-services-location:21.3.0'
 
+    // --- A1.6 — Verrouillage biométrique (empreinte / visage) ------------
+    implementation 'androidx.biometric:biometric:1.1.0'
+
+    // --- A1.1 — Scan de codes QR (repli natif ML Kit) ---------------------
+    // CameraX : flux de caméra moderne. ML Kit : détection de codes QR
+    // (`QRScannerActivity` + `QRScannerPlugin`). Le WebView fournit
+    // BarcodeDetector sur les appareils récents ; cette pile est le repli
+    // pour les WebView sans support.
+    implementation 'androidx.camera:camera-core:1.4.1'
+    implementation 'androidx.camera:camera-camera2:1.4.1'
+    implementation 'androidx.camera:camera-lifecycle:1.4.1'
+    implementation 'androidx.camera:camera-view:1.4.1'
+    implementation 'com.google.mlkit:barcode-scanning:17.3.0'
+
     // --- Unity LevelPlay (médiation) -------------------------------------
     // LevelPlay arbitre les enchères.
     implementation 'com.unity3d.ads-mediation:mediation-sdk:9.7.0'
