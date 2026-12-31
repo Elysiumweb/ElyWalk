@@ -62,7 +62,7 @@ export const DATA_DELETION_URL = 'https://elywalk-2f7ba.web.app/delete-data.html
 // --- Attestation serveur (Play Integrity, F05) ---
 // URL du Worker Cloudflare de confiance (voir /worker/README.md). À renseigner
 // après déploiement du Worker. Vide => l'attestation est désactivée.
-export const ATTESTATION_WORKER_URL = ''; // ex. 'https://elywalk-backend.<compte>.workers.dev'
+export const ATTESTATION_WORKER_URL = 'elywalk-backend.elysium-esport.workers.dev';
 
 // --- Rôles Elysium ---
 export const PRESIDENT_UID = 'BZ333LlhuJMoD4rXIquGE0zzjX43';
