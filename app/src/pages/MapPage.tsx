@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useToast } from '../components/Toast';
 import { watchEstablishments, type Establishment } from '../lib/establishments';
+import {
+  establishmentMatchesQuery,
+  establishmentToSuggestion,
+} from '../lib/establishmentSearch';
 import { getCurrentPosition, watchPosition } from '../lib/geo';
 import DirectionsPanel, { type DirectionsDestination } from '../components/DirectionsPanel';
 import AddressAutocomplete from '../components/AddressAutocomplete';
@@ -41,6 +45,13 @@ export default function MapPage() {
   const [selected, setSelected] = useState<Establishment | null>(null);
   const [locating, setLocating] = useState(false);
   const [establishments, setEstablishments] = useState<Establishment[]>([]);
+  // Établissements partenaires proposés **par leur nom** dans la barre GPS :
+  // « ESIEE Paris » ou « EVA Savigny-Le-Temple » se trouvent sans connaître
+  // leur adresse postale.
+  const establishmentSuggestions = useMemo(
+    () => establishments.filter((e) => Number.isFinite(e.lat) && Number.isFinite(e.lng)).map(establishmentToSuggestion),
+    [establishments],
+  );
   const [partnersLoaded, setPartnersLoaded] = useState(false);
   const [search, setSearch] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -67,6 +78,21 @@ export default function MapPage() {
   };
 
   /** Ouvrir une fiche met le suivi en pause : la carte ne s'échappe pas dessous. */
+  // Deep-link partenaire (recherche globale) : `/map?partner=<id>` ouvre la
+  // fiche de l'établissement et centre la carte dessus dès qu'il est chargé.
+  useEffect(() => {
+    const partnerId = new URLSearchParams(window.location.search).get('partner');
+    if (!partnerId || establishments.length === 0) return;
+    const target = establishments.find((est) => est.id === partnerId);
+    if (!target) return;
+    setSelected(target);
+    const lat = Number(target.lat);
+    const lng = Number(target.lng);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && mapRef.current) {
+      mapRef.current.setView([lat, lng], Math.max(mapRef.current.getZoom() || 0, 15));
+    }
+  }, [establishments]);
+
   const selectPartner = (e: Establishment) => {
     setFollow(false);
     setSelected(e);
@@ -283,7 +309,7 @@ export default function MapPage() {
   const distance = (e: Establishment) =>
     userPos ? Math.round(L.latLng(userPos.lat, userPos.lng).distanceTo(L.latLng(e.lat, e.lng))) / 1000 : null;
   const nearby = establishments
-    .filter((e) => `${e.name} ${e.address} ${e.description}`.toLowerCase().includes(search.toLowerCase()))
+    .filter((e) => establishmentMatchesQuery(e, search))
     .sort((a, b) => (distance(a) ?? 99999) - (distance(b) ?? 99999));
   const shownNearby = nearby.slice(0, MAX_NEARBY_RESULTS);
   const hiddenNearby = nearby.length - shownNearby.length;
@@ -332,9 +358,10 @@ export default function MapPage() {
             onChange={(value) => { setGpsQuery(value); if (gpsSuggestion && value !== gpsSuggestion.label) setGpsSuggestion(null); }}
             onSelect={(suggestion) => { setGpsSuggestion(suggestion); setGpsQuery(suggestion.label); }}
             label="Où allez-vous ?"
-            placeholder="Adresse, lieu, gare…"
-            ariaLabel="Adresse de destination du GPS"
-            helpText="Choisissez une suggestion : le guidage part de votre position actuelle."
+            placeholder="Nom d’un établissement ou adresse…"
+            ariaLabel="Destination du GPS — nom d’un lieu ou adresse"
+            helpText="Tapez un nom d’établissement (ex. ESIEE Paris) ou une adresse : le guidage part de votre position."
+            extraSuggestions={establishmentSuggestions}
             near={userPos}
             testId="gps-destination"
           />

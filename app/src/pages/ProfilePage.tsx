@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/LocaleContext';
 import { useToast } from '../components/Toast';
+import { Skeleton } from '../components/AsyncState';
 import Sheet from '../components/Sheet';
 import Avatar from '../components/Avatar';
 import QRCode, { shareFriendCode } from '../components/QRCode';
@@ -220,7 +221,7 @@ export default function ProfilePage() {
         <div className="header-actions"><NotificationBell /></div>
       </div>
 
-      <div className="gold-hero" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+      <div className="gold-hero gold-hero-row">
         <img src="/deco-1.webp" className="hero-deco" alt="" />
         <button
           type="button"
@@ -234,14 +235,14 @@ export default function ProfilePage() {
             <CamIcon />
           </span>
         </button>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="display" style={{ fontSize: 17 }} data-testid="profile-name">
+        <div className="flex-1 min-w-0">
+          <div className="display profile-name-text" data-testid="profile-name">
             {profile.displayName}
           </div>
-          {profile.bio && <div style={{ color: 'var(--white)', opacity: 0.86, fontSize: 13, marginTop: 4, lineHeight:1.4 }}>{profile.bio}</div>}
-          {!profile.bio && <div style={{ color: 'var(--muted)', fontSize: 12, marginTop: 4 }}>Aucune bio · touche « Modifier » pour en ajouter</div>}
-          {profile.email ? <button type="button" className="copy-value" onClick={() => copyText(profile.email!, 'E-mail')} title="Copier l’e-mail">{profile.email} <span aria-hidden="true">⧉</span></button> : <div style={{ color: 'var(--muted)', fontSize: 13 }}>Aucun e-mail</div>}
-          <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {profile.bio && <div className="profile-bio-text">{profile.bio}</div>}
+          {!profile.bio && <div className="profile-nobio-text">Aucune bio · touche « Modifier » pour en ajouter</div>}
+          {profile.email ? <button type="button" className="copy-value" onClick={() => copyText(profile.email!, 'E-mail')} title="Copier l’e-mail">{profile.email} <span aria-hidden="true">⧉</span></button> : <div className="profile-noemail-text">Aucun e-mail</div>}
+          <div className="profile-tags">
             {isAdmin && (
               <span className="badge">👑 {profile.role === 'president' ? 'Président' : 'Co-Président'}</span>
             )}
@@ -263,12 +264,12 @@ export default function ProfilePage() {
         <button type="button" className="referral-code" onClick={() => copyText(profile.referralCode, 'Code')} aria-label={`Copier le code ${profile.referralCode}`}>
           <span>Mon code</span><strong>{profile.referralCode}</strong><small>Toucher pour copier · +10 EC par filleul</small>
         </button>
-        <div className="two-col" style={{marginTop:10}}>
+        <div className="two-col mt-10">
           <button type="button" className="btn btn-outline btn-sm" onClick={onShare}>Partager le lien</button>
           <button type="button" className="btn btn-gold btn-sm" onClick={()=>setQrOpen(true)}>QR code</button>
         </div>
         {profile.referralRejected && (
-          <div className="row-sub" style={{ color: 'var(--danger)', marginTop: 6 }} data-testid="referral-rejected-note">
+          <div className="row-sub danger-text mt-6" data-testid="referral-rejected-note">
             ⚠️ Parrainage non éligible : même appareil ou même adresse IP
             détecté(e) entre votre parrain et vous.
           </div>
@@ -284,7 +285,7 @@ export default function ProfilePage() {
         <div className="card-title">Tableau de parrainage</div>
         {referralData ? (
           <>
-            <div className="stat-grid" style={{gridTemplateColumns:'1fr 1fr 1fr'}}>
+            <div className="stat-grid stat-grid-3">
               <div className="stat"><div className="stat-value">{referralData.total}</div><div className="stat-label">filleuls</div></div>
               <div className="stat"><div className="stat-value">{referralData.active}</div><div className="stat-label">actifs*</div></div>
               <div className="stat"><div className="stat-value">+{referralData.earned} EC</div><div className="stat-label">gains</div></div>
@@ -294,14 +295,14 @@ export default function ProfilePage() {
               <div key={f.uid} className="list-row">
                 <Avatar name={f.displayName} photoURL={null} size={36} />
                 <div className="row-main">
-                  <div className="row-title" style={{fontSize:13}}>{f.displayName}</div>
+                  <div className="row-title text-sm-13">{f.displayName}</div>
                   <div className="row-sub">{fmtNumber(f.totalSteps||0)} pas · {f.active?'actif':'inactif'}</div>
                 </div>
                 {f.rejected ? <span className="badge badge-danger">Refusé</span> : f.claimed ? <span className="badge badge-success">Éligible ✓</span> : <span className="badge badge-muted">En attente</span>}
               </div>
-            )) : <div className="empty-state" style={{padding:'12px 0'}}>Aucun filleul pour l’instant — partagez votre code !</div>}
+            )) : <div className="empty-state pad-y-12">Aucun filleul pour l’instant — partagez votre code !</div>}
           </>
-        ) : <div className="empty-state">Chargement...</div>}
+        ) : <Skeleton rows={2} label="Chargement du parrainage" />}
       </div>
 
       {/*
@@ -455,7 +456,7 @@ export default function ProfilePage() {
           />
         </div>
         <div className="field">
-          <label>Bio <span style={{color:'var(--muted)', textTransform:'none'}}>{editBio.length}/160</span></label>
+          <label>Bio <span className="profile-count-note">{editBio.length}/160</span></label>
           <textarea
             className="input"
             value={editBio}
@@ -465,16 +466,16 @@ export default function ProfilePage() {
             rows={3}
             data-testid="edit-bio-input"
           />
-          <small style={{color:'var(--muted)', fontSize:11}}>Visible sur votre profil public. 160 caractères max.</small>
+          <small className="field-help">Visible sur votre profil public. 160 caractères max.</small>
         </div>
         {editBio && (
-          <div className="card" style={{background:'var(--surface-2)', marginBottom:12}}>
-            <div className="card-title" style={{fontSize:11}}>Aperçu public</div>
-            <div style={{display:'flex', gap:10, alignItems:'center'}}>
+          <div className="card profile-preview-card">
+            <div className="card-title profile-preview-title">Aperçu public</div>
+            <div className="profile-preview-row">
               <Avatar name={editName||profile.displayName} photoURL={editPreview||profile.photoURL} size={44} />
               <div>
-                <div style={{fontWeight:700, fontSize:14}}>{editName||profile.displayName}</div>
-                <div style={{color:'var(--muted)', fontSize:12, marginTop:2}}>{editBio || 'Votre bio apparaîtra ici'}</div>
+                <div className="title-14">{editName||profile.displayName}</div>
+                <div className="profile-preview-bio">{editBio || 'Votre bio apparaîtra ici'}</div>
               </div>
             </div>
           </div>
@@ -506,12 +507,12 @@ export default function ProfilePage() {
       </Sheet>
 
       <Sheet open={qrOpen} onClose={()=>setQrOpen(false)} title="Mon QR ami">
-        <div style={{textAlign:'center', padding:'10px 0'}}>
+        <div className="qr-sheet">
           <QRCode value={shareUrlForReferral(profile.referralCode)} size={220} title={`Code ${profile.referralCode}`} />
-          <div style={{marginTop:14, fontFamily:'var(--font-display)', fontSize:26, color:'var(--gold)', letterSpacing:'0.2em'}}>{profile.referralCode}</div>
-          <p className="card-help" style={{marginTop:8}}>Vos amis scannent ce QR en présentiel pour vous ajouter instantanément.</p>
-          <button className="btn btn-gold" style={{marginTop:14}} onClick={onShareQR}>Partager l’image stylée</button>
-          <button className="btn btn-outline" style={{marginTop:8}} onClick={()=>copyText(shareUrlForReferral(profile.referralCode),'Lien')}>Copier le lien</button>
+          <div className="qr-ref-code">{profile.referralCode}</div>
+          <p className="card-help mt-8">Vos amis scannent ce QR en présentiel pour vous ajouter instantanément.</p>
+          <button className="btn btn-gold mt-14" onClick={onShareQR}>Partager l’image stylée</button>
+          <button className="btn btn-outline mt-8" onClick={()=>copyText(shareUrlForReferral(profile.referralCode),'Lien')}>Copier le lien</button>
         </div>
       </Sheet>
     </div>

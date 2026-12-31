@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import Avatar from '../components/Avatar';
+import { Skeleton } from '../components/AsyncState';
 import NotificationBell from '../components/NotificationBell';
 import {
   findUserByCode,
@@ -142,8 +143,8 @@ export default function SearchPage() {
       </div>
 
       {loading && (
-        <div className="card empty-state" data-testid="search-loading">
-          <span className="spinner" style={{ width: 18, height: 18, borderWidth: 2 }} /> Recherche en cours…
+        <div className="card" data-testid="search-loading">
+          <Skeleton rows={3} label="Recherche en cours" />
         </div>
       )}
 
@@ -249,7 +250,7 @@ export default function SearchPage() {
               key={partner.id}
               type="button"
               className="list-row search-row"
-              onClick={() => navigate('/map')}
+              onClick={() => navigate(`/map?partner=${encodeURIComponent(partner.id)}`)}
             >
               <span style={{ fontSize: 20 }} aria-hidden="true">📍</span>
               <span className="row-main">

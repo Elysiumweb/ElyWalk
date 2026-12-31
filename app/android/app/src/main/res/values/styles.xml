@@ -3,7 +3,6 @@
 
     <!-- Base application theme. -->
     <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
-        <!-- Customize your theme here. -->
         <item name="colorPrimary">@color/colorPrimary</item>
         <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
         <item name="colorAccent">@color/colorAccent</item>
@@ -15,8 +14,17 @@
         <item name="android:background">@null</item>
     </style>
 
-
+    <!--
+      Écran de lancement (§2.5) : API SplashScreen Android 12+ au lieu des
+      bitmaps legacy `@drawable/splash` (plein écran, parfois étirés).
+      Fond uni #111111 assorti à l'app ; le logo est fourni par le système
+      à partir de l'icône de l'application (ic_launcher_foreground).
+      `installSplashScreen()` est appelé dans MainActivity avant super.
+    -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/splash</item>
+        <item name="windowSplashScreenBackground">#111111</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_splash_icon</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
+
 </resources>

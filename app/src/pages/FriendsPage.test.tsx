@@ -89,6 +89,7 @@ vi.mock('../components/QRCode', () => ({
 }));
 vi.mock('../components/Sheet', () => ({ default: ({ children }: { children?: unknown }) => <div>{children as never}</div> }));
 vi.mock('../components/ReportDialog', () => ({ default: () => <div /> }));
+vi.mock('../components/QRScannerSheet', () => ({ default: () => null }));
 
 const FriendsPage = (await import('./FriendsPage')).default;
 

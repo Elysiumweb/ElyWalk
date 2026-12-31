@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useToast } from './Toast';
@@ -7,6 +7,8 @@ import NavigationView from './NavigationView';
 import { haversineM, type Coords } from '../lib/geo';
 import { showInterstitial } from '../lib/ads';
 import { addBaseMap } from '../lib/mapTiles';
+import { listEstablishments } from '../lib/establishments';
+import { establishmentToSuggestion } from '../lib/establishmentSearch';
 import {
   externalMapsUrl,
   formatDuration,
@@ -117,6 +119,24 @@ export default function DirectionsPanel({
   // (NavigationView) ; la liste n'est qu'une aide consultable.
   const [showSteps, setShowSteps] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [startingNav, setStartingNav] = useState(false);
+  // Établissements partenaires connus de l'app : proposés par leur nom dans
+  // les champs d'adresse (destination comme départ), en plus des adresses.
+  const [partnerSuggestions, setPartnerSuggestions] = useState(() => [] as ReturnType<typeof establishmentToSuggestion>[]);
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void listEstablishments()
+      .then((list) => {
+        if (!cancelled) {
+          setPartnerSuggestions(
+            list.filter((e) => Number.isFinite(e.lat) && Number.isFinite(e.lng)).map(establishmentToSuggestion),
+          );
+        }
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [open]);
   /**
    * Destination introuvable : l'adresse fournie par une rencontre n'a pas pu
    * être géocodée (lieu libre, adresse incomplète). L'utilisateur peut alors
@@ -458,7 +478,7 @@ export default function DirectionsPanel({
       tabIndex={-1}
     >
       <div className="directions-head">
-        <div style={{ minWidth: 0 }}>
+        <div className="min-w-0">
           <div className="directions-title">Itinéraire vers</div>
           <div className="directions-dest" data-testid="directions-destination">
             {destination?.name || 'Destination'}
@@ -490,6 +510,7 @@ export default function DirectionsPanel({
             ariaLabel="Adresse de destination"
             helpText="Tapez au moins trois lettres : choisissez une suggestion pour placer l’arrivée sur la carte."
             near={startPoint}
+            extraSuggestions={partnerSuggestions}
             testId="directions-destination-search"
           />
         </div>
@@ -516,7 +537,7 @@ export default function DirectionsPanel({
       <div className="directions-body">
         <div className="directions-start">
           <div className="row-main">
-            <div className="row-title" style={{ fontSize: 13 }}>
+            <div className="row-title text-sm-13">
               Départ
             </div>
             <div className="row-sub" data-testid="directions-start">
@@ -547,6 +568,7 @@ export default function DirectionsPanel({
             ariaLabel="Adresse de départ"
             helpText="Les adresses sont proposées au fil de la frappe : touchez-en une pour partir de là."
             near={startPoint}
+            extraSuggestions={partnerSuggestions}
             testId="directions-start"
           />
         )}
@@ -657,13 +679,13 @@ export default function DirectionsPanel({
               <div className="transit-leg" key={`${leg.mode}-${index}`}>
                 <span
                   className="transit-chip"
-                  style={leg.color ? { background: leg.color, color: '#111' } : undefined}
+                  style={leg.color ? { background: leg.color, color: 'var(--on-gold)' } : undefined}
                 >
                   {TRANSIT_MODE_LABEL[leg.mode]}
                   {leg.line ? ` ${leg.line}` : ''}
                 </span>
                 <div className="row-main">
-                  <div className="row-title" style={{ fontSize: 13 }}>
+                  <div className="row-title text-sm-13">
                     {leg.from || 'Départ'} → {leg.to || 'Arrivée'}
                   </div>
                   <div className="row-sub">
@@ -701,7 +723,7 @@ export default function DirectionsPanel({
                       {index + 1}
                     </span>
                     <div className="row-main">
-                      <div className="row-title" style={{ fontSize: 13 }}>
+                      <div className="row-title text-sm-13">
                         {step.instruction}
                       </div>
                       {step.distanceM > 0 && (
@@ -722,15 +744,27 @@ export default function DirectionsPanel({
           <button
             type="button"
             className="btn btn-gold directions-start-nav"
+            disabled={startingNav}
             onClick={() => {
               // Interstitiel au lancement du GPS (même placement que la sortie
-              // GPS). Il résout toujours : le guidage s'ouvre immédiatement.
-              void showInterstitial();
-              setNavOpen(true);
+              // GPS). Il est **attendu** avant d'ouvrir le guidage : sinon la
+              // carte de NavigationView s'initialise sous la publicité
+              // (WebView en pause), et au retour de l'annonce elle reste
+              // grise et sans tracé — le bug « page grise après la pub ».
+              // `showInterstitial` résout toujours (sans fill, hors natif,
+              // ou à la fermeture de l'annonce côté plugin natif).
+              if (startingNav) return;
+              setStartingNav(true);
+              void showInterstitial()
+                .catch(() => undefined)
+                .finally(() => {
+                  setStartingNav(false);
+                  setNavOpen(true);
+                });
             }}
             data-testid="directions-start-navigation"
           >
-            🧭 Démarrer le guidage
+            {startingNav ? 'Ouverture du guidage…' : '🧭 Démarrer le guidage'}
           </button>
         )}
 

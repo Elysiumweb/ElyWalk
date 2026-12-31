@@ -90,34 +90,23 @@ export default function QRScannerSheet({ open, onClose, onResult }: Props) {
 
   return (
     <Sheet open={open} onClose={stop} title={t('scan.title')} testId="qr-scanner-sheet">
-      <p className="card-help" style={{ marginBottom: 12 }}>{t('scan.intro')}</p>
+      <p className="card-help mb-3">{t('scan.intro')}</p>
       {unsupported ? (
         <div className="empty-state" data-testid="qr-scanner-unsupported">{t('scan.notSupported')}</div>
       ) : (
         <>
-          <div
-            className="qr-scan-frame"
-            data-testid="qr-scan-frame"
-            style={{ position: 'relative', width: '100%', maxWidth: 320, aspectRatio: '1', margin: '0 auto', borderRadius: 16, overflow: 'hidden', background: '#000' }}
-          >
+          <div className="qr-scan-frame" data-testid="qr-scan-frame">
             <video
               ref={videoRef}
               id="qr-scan-video"
               playsInline
               muted
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              className="qr-scan-video"
             />
             {/* Cadre de visée : le code doit être contenu dans le carré. */}
-            <div
-              aria-hidden="true"
-              style={{
-                position: 'absolute', inset: '15%', borderRadius: 12,
-                border: '2px solid rgba(216, 202, 130, 0.9)',
-                boxShadow: '0 0 0 9999px rgba(0,0,0,0.35)',
-              }}
-            />
+            <div aria-hidden="true" className="qr-scan-reticle" />
           </div>
-          <p className="muted-xs" style={{ textAlign: 'center', marginTop: 12 }} data-testid="qr-scan-status">
+          <p className="muted-xs center-text mt-12" data-testid="qr-scan-status">
             {running ? t('scan.pointing') : t('scan.processing')}
           </p>
           <button className="btn btn-gold" onClick={() => void stop()} style={{ marginTop: 12, width: '100%' }} data-testid="qr-scan-stop">

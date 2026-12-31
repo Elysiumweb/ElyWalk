@@ -170,6 +170,12 @@ export interface AddressSuggestion {
   lng: number;
   /** Type OpenStreetMap (`house`, `street`, `city`…), pour l'icône. */
   kind?: string;
+  /**
+   * Nom propre du lieu quand le fournisseur en porte un (« ESIEE Paris »,
+   * « EVA Savigny-Le-Temple ») : la recherche par nom s'appuie dessus, le
+   * libellé seul commençant souvent par la rue.
+   */
+  name?: string;
 }
 
 /** Adresse postale réelle d'un point, via Nominatim (OpenStreetMap). */
@@ -191,9 +197,14 @@ export async function reverseGeocode(point: LatLng): Promise<string | null> {
  *
  * Photon (index OpenStreetMap) est privilégié : il est conçu pour
  * l'autocomplétion (réponses en ~50 ms, tolérant aux fautes, biais par
- * proximité). Nominatim sert de repli quand Photon ne répond pas. Aucun appel
- * n'est fait sous trois caractères, et les réponses sont mémorisées pour la
- * session afin de ne pas solliciter les serveurs publics à chaque touche.
+ * proximité) et indexe **tous** les lieux enregistrés sur la carte
+ * communautaire — établissements, commerces, écoles, gares… de France et
+ * d'ailleurs — gratuitement et sans clé API (Google Places exigerait une
+ * clé payante). Une deuxième passe restreinte aux catégories de lieux fait
+ * ressortir les noms propres ; Nominatim sert de repli si Photon est muet.
+ * Aucun appel n'est fait sous trois caractères, et les réponses sont
+ * mémorisées pour la session afin de ne pas solliciter les serveurs publics
+ * à chaque touche.
  */
 const addressCache = new Map<string, AddressSuggestion[]>();
 
@@ -209,15 +220,20 @@ export async function searchAddresses(
   const cached = addressCache.get(cacheKey);
   if (cached) return cached;
 
-  const fromPhoton = async (): Promise<AddressSuggestion[]> => {
+  const photonParams = (osmTags: string[] | null) => {
     const params = new URLSearchParams({ q: term, limit: String(limit), lang: 'fr' });
     if (near) {
       // Biais (et non filtre) : les résultats proches passent devant sans
-      // empêcher de trouver une adresse à l'autre bout du pays.
+      // empêcher de trouver un lieu à l'autre bout du pays.
       params.set('lat', near.lat.toFixed(4));
       params.set('lon', near.lng.toFixed(4));
     }
-    const data = await fetchJson(`${PHOTON_URL}/api/?${params.toString()}`, 6000);
+    if (osmTags) for (const tag of osmTags) params.append('osm_tag', tag);
+    return params;
+  };
+
+  const fromPhoton = async (osmTags: string[] | null): Promise<AddressSuggestion[]> => {
+    const data = await fetchJson(`${PHOTON_URL}/api/?${photonParams(osmTags).toString()}`, 6000);
     const features: any[] = Array.isArray(data?.features) ? data.features : [];
     const out: AddressSuggestion[] = [];
     features.forEach((feature, index) => {
@@ -233,64 +249,187 @@ export async function searchAddresses(
         label,
         lat,
         lng,
-        kind: String(props.osm_value || props.type || ''),
+        kind: String(props.osm_value || props.parent?.osm_value || props.type || ''),
+        name: props.name ? String(props.name) : undefined,
       });
     });
     return out;
   };
 
   const fromNominatim = async (): Promise<AddressSuggestion[]> => {
-    const data = await fetchJson(
-      `${NOMINATIM_URL}/search?format=jsonv2&addressdetails=1&limit=${limit}&q=${encodeURIComponent(term)}`,
-      8000
-    );
+    const params = new URLSearchParams({
+      format: 'jsonv2', addressdetails: '1', namedetails: '1', 'accept-language': 'fr',
+      limit: String(limit),
+    });
+    if (near) {
+      // viewbox non borné : simple préférence de tri pour les homonymes.
+      params.set('viewbox', `${(near.lng - 0.5).toFixed(4)},${(near.lat + 0.35).toFixed(4)},${(near.lng + 0.5).toFixed(4)},${(near.lat - 0.35).toFixed(4)}`);
+    }
+    params.set('q', term);
+    const data = await fetchJson(`${NOMINATIM_URL}/search?${params.toString()}`, 8000);
     const rows: any[] = Array.isArray(data) ? data : [];
-    return rows.map((row, index) => ({
-      id: String(row.place_id ?? `n-${index}`),
-      label: tidyAddress(String(row.display_name || term)),
-      lat: parseFloat(row.lat),
-      lng: parseFloat(row.lon),
-      kind: String(row.type || ''),
-    }));
+    return rows.map((row, index) => {
+      const display = String(row.display_name || term);
+      // `namedetails` : pour un POI, Nominatim connaît le nom propre
+      // (« ESIEE Paris ») même quand l'adresse affichée commence par la rue.
+      const named = String(row.namedetails?.name || row.name || '').trim();
+      const label = named && !display.toLowerCase().startsWith(named.toLowerCase()) ? tidyAddress(`${named}, ${display}`) : tidyAddress(display);
+      return {
+        id: String(row.place_id ?? `n-${index}`),
+        label,
+        lat: parseFloat(row.lat),
+        lng: parseFloat(row.lon),
+        kind: String(row.type || row.class || ''),
+        name: named || undefined,
+      };
+    });
   };
 
-  let results: AddressSuggestion[] = [];
-  try {
-    results = await fromPhoton();
-  } catch {
-    results = [];
+  const settle = async (run: () => Promise<AddressSuggestion[]>): Promise<AddressSuggestion[]> => {
+    try { return await run(); } catch { return []; }
+  };
+
+  // Passe 1 : recherche libre Photon (tous les lieux OSM enregistrés —
+  // établissements, commerces, écoles, gares…, pas seulement les partenaires
+  // ElyWalk : Photon indexe la carte communautaire entière, gratuitement et
+  // sans clé API). Passe 2 : même requête restreinte aux catégories de
+  // lieux/établissements, pour qu'un nom propre (« Café de Paris »,
+  // « EVA Savigny-Le-Temple ») ressorte même si la passe libre le classe
+  // derrière des adresses homonymes.
+  const [mainResults, poiResults] = await Promise.all([
+    settle(() => fromPhoton(null)),
+    settle(() => fromPhoton(POI_OSM_TAGS)),
+  ]);
+  let results = [...mainResults, ...poiResults];
+  if (results.length < 2) {
+    // Repli Nominatim seulement si Photon est muet : son serveur public
+    // impose ~1 requête/seconde, on ne le sollicite pas à chaque frappe.
+    results = [...results, ...(await settle(fromNominatim))];
   }
-  if (!results.length) {
-    try {
-      results = await fromNominatim();
-    } catch {
-      results = [];
-    }
-  }
-  const clean = dedupeAddresses(results).slice(0, limit);
+  const clean = rankNamedPlaces(dedupeAddresses(results), term).slice(0, limit);
   if (clean.length) addressCache.set(cacheKey, clean);
   return clean;
 }
 
-/** Construit un libellé lisible depuis les propriétés Photon. */
-function photonLabel(props: Record<string, any>, fallback: string): string {
+/**
+ * Catégories de lieux/établissements reconnues par la passe dédiée de
+ * `searchAddresses` (tags `osm_tag` Photon) : restauration, enseignement,
+ * santé, commerces, services, transports, hébergement, culture, sport…
+ * C'est la couverture « tout établissement enregistré sur la carte »,
+ * sans clé API (OpenStreetMap/Photon sont libres et gratuits).
+ */
+export const POI_OSM_TAGS = [
+  'amenity:cafe', 'amenity:restaurant', 'amenity:fast_food', 'amenity:bar', 'amenity:pub',
+  'amenity:bakery', 'amenity:pharmacy', 'amenity:fuel', 'amenity:parking',
+  'amenity:school', 'amenity:university', 'amenity:college', 'amenity:kindergarten',
+  'amenity:hospital', 'amenity:clinic', 'amenity:dentist', 'amenity:doctors',
+  'amenity:bank', 'amenity:marketplace', 'amenity:library', 'amenity:cinema', 'amenity:theatre',
+  'shop:supermarket', 'shop:department_store', 'shop:mall', 'shop:bakery', 'shop:clothes',
+  'tourism:hotel', 'tourism:museum', 'tourism:attraction',
+  'leisure:park', 'leisure:gym', 'leisure:fitness_centre',
+  'public_transport:station', 'railway:station', 'aeroway:aerodrome',
+];
+
+function normalizeForRank(value: string): string {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Quand on tape un nom propre, les lieux dont le **nom** commence par la
+ * requête passent devant les adresses génériques (tri stable pour le reste).
+ */
+function rankNamedPlaces(items: AddressSuggestion[], term: string): AddressSuggestion[] {
+  const needle = normalizeForRank(term);
+  if (!needle) return items;
+  const score = (item: AddressSuggestion): number => {
+    const name = normalizeForRank(item.name || '');
+    if (name && (name === needle || name.startsWith(needle))) return 0;
+    if (name && needle.split(' ').every((word) => name.includes(word))) return 1;
+    if (name) return 2;
+    return 3;
+  };
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => score(a.item) - score(b.item) || a.index - b.index)
+    .map((entry) => entry.item);
+}
+
+/**
+ * Construit un libellé lisible depuis les propriétés Photon.
+ *
+ * Le nom propre d'un lieu (« ESIEE Paris », une gare, un parc) est conservé
+ * en tête quand il diffère de la rue : sinon chercher un établissement
+ * par son nom retrouvait une adresse nue, impossible à reconnaître.
+ */
+export function photonLabel(props: Record<string, any>, fallback: string): string {
   const street = [props.housenumber, props.street].filter(Boolean).join(' ');
-  const parts = [
-    street || props.name || fallback,
-    props.postcode,
-    props.city || props.town || props.village || props.locality,
-  ].filter(Boolean);
-  if (parts.length) return parts.join(', ');
-  return [props.name, props.state, props.country].filter(Boolean).join(', ') || fallback;
+  const name = String(props.name || '').trim();
+  const locality = props.postcode || props.city || props.town || props.village || props.locality;
+  const parts: string[] = [];
+  if (name && street && name.toLowerCase() !== street.toLowerCase()) parts.push(name);
+  const town = [props.postcode, props.city || props.town || props.village || props.locality].filter(Boolean).join(' ');
+  parts.push(street || name || fallback, town);
+  const clean = parts.filter(Boolean).join(', ');
+  if (clean) return clean;
+  return [name, locality, props.state, props.country].filter(Boolean).join(', ') || fallback;
+}
+
+/**
+ * Fusionne les suggestions locales et distantes d'une barre de recherche :
+ * les établissements partenaires déjà chargés (par leur nom) passent devant
+ * les résultats Photon/Nominatim, les doublons (même lieu à ~10 m) sont
+ * écartés. Le plafond protège l'affichage mobile.
+ */
+export function mergeAddressSuggestions(
+  local: AddressSuggestion[],
+  remote: AddressSuggestion[],
+  limit = 8,
+): AddressSuggestion[] {
+  const seen = new Set<string>();
+  const out: AddressSuggestion[] = [];
+  for (const item of [...local, ...remote]) {
+    if (!Number.isFinite(item.lat) || !Number.isFinite(item.lng)) continue;
+    const key = `${item.label.toLowerCase()}|${item.lat.toFixed(4)}|${item.lng.toFixed(4)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 function dedupeAddresses(items: AddressSuggestion[]): AddressSuggestion[] {
   const seen = new Set<string>();
   const out: AddressSuggestion[] = [];
+  // Même bâtiment (~110 m) : une adresse nue et le lieu nommé qui la porte
+  // (« 12 Rue de Rivoli » vs « Café de Paris, 12 Rue de Rivoli ») ne font
+  // qu'un — on garde la version nommée. Deux lieux nommés différents au même
+  // endroit (galerie marchande) restent deux résultats distincts.
+  const byCoord = new Map<string, number>();
   for (const item of items) {
     const key = `${item.label.toLowerCase()}|${item.lat.toFixed(4)}|${item.lng.toFixed(4)}`;
     if (seen.has(key)) continue;
+    const coordKey = `${item.lat.toFixed(3)}|${item.lng.toFixed(3)}`;
+    const existingIndex = byCoord.get(coordKey);
+    if (existingIndex !== undefined) {
+      const existing = out[existingIndex];
+      const sameName = normalizeForRank(existing.name || '') !== '' && normalizeForRank(existing.name || '') === normalizeForRank(item.name || '');
+      if (sameName) { seen.add(key); continue; }
+      if (!existing.name && item.name) {
+        out[existingIndex] = item;
+        seen.add(key);
+        continue;
+      }
+      if (existing.name && !item.name) { seen.add(key); continue; }
+    }
     seen.add(key);
+    byCoord.set(coordKey, out.length);
     out.push(item);
   }
   return out;

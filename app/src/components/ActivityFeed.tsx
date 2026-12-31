@@ -16,6 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from './Toast';
 import { useI18n } from '../context/LocaleContext';
 import { hapticTap } from '../lib/haptics';
+import { EmptyState, ErrorState, Skeleton } from './AsyncState';
 
 function iconFor(type: string) {
   return ({ goal: '🎯', activity: '🏃', challenge: '🏆', badge: '🏅', streak: '🔥', friend: '🤝' } as Record<string,string>)[type] || '✦';
@@ -49,14 +50,20 @@ export default function ActivityFeed(){
   const [openComments,setOpenComments]=useState<string | null>(null);
   const [draft,setDraft]=useState('');
   const [sending,setSending]=useState(false);
+  const [loadError,setLoadError]=useState<unknown>(null);
+  const [reloadToken,setReloadToken]=useState(0);
 
   useEffect(()=>{
     if(!profile) return;
     let live = false;
-    listFriendFeed(profile.uid, 30).then((list)=>{ if(!live) setItems(list); }).catch(()=>undefined).finally(()=>setLoading(false));
-    const unsub=watchFriendFeed(profile.uid, (list)=>{ live = true; setItems(list); });
+    setLoadError(null);
+    listFriendFeed(profile.uid, 30)
+      .then((list)=>{ if(!live) setItems(list); })
+      .catch((e)=>{ if(!live) setLoadError(e); })
+      .finally(()=>setLoading(false));
+    const unsub=watchFriendFeed(profile.uid, (list)=>{ live = true; setItems(list); setLoadError(null); });
     return unsub;
-  },[profile?.uid]);
+  },[profile?.uid, reloadToken]);
 
   // Réactions et commentaires des éléments visibles (10 identifiants maximum
   // par requête, limite Firestore de l'opérateur `in`).

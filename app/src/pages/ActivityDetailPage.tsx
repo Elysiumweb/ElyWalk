@@ -49,7 +49,6 @@ export default function ActivityDetailPage() {
   const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const drawnRef = useRef(false);
   const [session, setSession] = useState<ActivitySession | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -126,56 +125,92 @@ export default function ActivityDetailPage() {
   }, [id, profile?.uid, reloadToken]);
 
   /*
-    Initialisation de la carte **quand le conteneur et la sortie existent**.
+    Carte « Voyage » de la sortie — création **et** tracé dans un seul effet.
 
-    Avant : un effet `[]` lancé pendant l'écran de chargement, alors que le
-    conteneur n'était pas encore monté — la carte n'était jamais créée et il
-    restait un grand rectangle vide (aucune classe Leaflet, aucun enfant). Cet
-    effet dépend maintenant de l'identifiant de la sortie : il est rejoué après
-    l'arrivée des données, nettoyé au changement de sortie, et la taille est
-    recalculée au bon moment.
+    Bug corrigé (« le carré du haut est noir et vide ») : la carte et le tracé
+    vivaient dans deux effets séparés, le second pouvant s'exécuter alors que
+    la carte n'existait pas encore (ou avant que le conteneur ait ses
+    dimensions) — le parcours n'était alors jamais dessiné et seul le fond
+    noir de Leaflet restait visible, aucun moyen de le rattraper.
+
+    Ici, un seul effet crée la carte dans le style choisi pour le partage
+    (Voyager/Sombre/Satellite, comme sur l'image exportée), dessine le tracé
+    doré départ→arrivée, recadre, puis réinvalide/redessine dès que le
+    conteneur obtient sa taille (`ResizeObserver`) ou que l'écran redevient
+    visible. Changer de sortie ou de style de carte recrée la carte proprement.
   */
   useEffect(() => {
-    if (!session?.id || !containerRef.current || mapRef.current) return;
-    const map = L.map(containerRef.current, { zoomControl: false });
-    addBaseMap(map);
+    const container = containerRef.current;
+    if (!session?.id || !container) return;
+    const pts = (session.points || []).filter(
+      (point) => Number.isFinite(point.lat) && Number.isFinite(point.lng),
+    );
+    const map = L.map(container, { zoomControl: false });
+    if (mapStyle === 'satellite') {
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19,
+        attribution: 'Esri · Maxar · Earthstar Geographics',
+      }).addTo(map);
+    } else {
+      addBaseMap(map, { style: mapStyle === 'dark' ? 'voyager_dark' : 'voyager' });
+    }
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     mapRef.current = map;
-    drawnRef.current = false;
-    // Le conteneur vient d'apparaître (hauteur calculée par le CSS) : on
-    // réinvalide la taille pour éviter les tuiles grises.
-    const sizeTimer = setTimeout(() => map.invalidateSize(), 120);
-    const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => map.invalidateSize()) : null;
-    if (resize && containerRef.current) resize.observe(containerRef.current);
+
+    const drawRoute = () => {
+      if (pts.length === 0) {
+        map.setView([46.6, 2.4], 5);
+        return;
+      }
+      const latLngs = pts.map((point) => [point.lat, point.lng] as [number, number]);
+      if (pts.length > 1) {
+        // Même rendu que sur l'image « Voyage » partagée : ombre + ligne or.
+        L.polyline(latLngs, { color: '#0b0b0c', weight: 9, opacity: 0.45, lineJoin: 'round' }).addTo(map);
+        L.polyline(latLngs, { color: '#D8CA82', weight: 5, opacity: 0.95, lineJoin: 'round' }).addTo(map);
+      }
+      L.circleMarker(latLngs[0], { radius: 8, color: '#111111', fillColor: '#5bd46f', fillOpacity: 1, weight: 3 })
+        .addTo(map)
+        .bindTooltip('Départ');
+      if (pts.length > 1) {
+        L.circleMarker(latLngs[latLngs.length - 1], { radius: 8, color: '#111111', fillColor: '#D8CA82', fillOpacity: 1, weight: 3 })
+          .addTo(map)
+          .bindTooltip('Arrivée');
+      }
+      if (pts.length > 1) {
+        map.fitBounds(L.latLngBounds(latLngs).pad(0.22), { maxZoom: 17 });
+      } else {
+        map.setView(latLngs[0], 16);
+      }
+    };
+    drawRoute();
+
+    const invalidate = () => {
+      if (container.clientWidth > 0 && container.clientHeight > 0) map.invalidateSize();
+    };
+    const timers = [60, 250, 800].map((ms) => window.setTimeout(invalidate, ms));
+    invalidate();
+
+    // Le conteneur vient d'apparaître (branches chargement → contenu) : sa
+    // taille réelle arrive après la création de la carte.
+    const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(invalidate) : null;
+    resize?.observe(container);
+    const onVisible = () => {
+      if (document.visibilityState === 'hidden') return;
+      invalidate();
+      window.setTimeout(invalidate, 120);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+
     return () => {
-      clearTimeout(sizeTimer);
+      timers.forEach((timer) => window.clearTimeout(timer));
       resize?.disconnect();
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
       map.remove();
       mapRef.current = null;
-      drawnRef.current = false;
     };
-  }, [session?.id]);
-
-  // Tracé du parcours (dessiné une seule fois par carte créée).
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !session || drawnRef.current) return;
-    const pts = session.points || [];
-    if (pts.length > 0) {
-      if (pts.length > 1) {
-        L.polyline(pts.map((p) => [p.lat, p.lng] as [number, number]), { color: '#D8CA82', weight: 5, opacity: 0.9 }).addTo(map);
-      }
-      L.circleMarker([pts[0].lat, pts[0].lng], { radius: 8, color: '#111', fillColor: '#5bd46f', fillOpacity: 1, weight: 3 }).addTo(map);
-      if (pts.length > 1) {
-        L.circleMarker([pts[pts.length - 1].lat, pts[pts.length - 1].lng], { radius: 8, color: '#111', fillColor: '#D8CA82', fillOpacity: 1, weight: 3 }).addTo(map);
-      }
-      map.fitBounds(L.latLngBounds(pts.map((p) => [p.lat, p.lng] as [number, number])).pad(0.2), { maxZoom: 17 });
-    } else {
-      map.setView([46.6, 2.4], 5);
-    }
-    setTimeout(() => map.invalidateSize(), 120);
-    drawnRef.current = true;
-  }, [session, session?.id]);
+  }, [session?.id, mapStyle]);
 
   const onShare = async () => {
     if (!profile || !session) return;
@@ -365,8 +400,7 @@ export default function ActivityDetailPage() {
   if (loading) {
     return (
       <div className="screen v2-det v2-det-page" data-testid="activity-detail-screen">
-        <style>{V2_STYLES}</style>
-        <div className="screen-header"><div><h1 className="screen-title">Sortie</h1></div></div>
+                <div className="screen-header"><div><h1 className="screen-title">Sortie</h1></div></div>
         <div role="status" aria-live="polite" aria-busy="true" data-testid="activity-detail-loading">
           <div className="v2-skel v2-skel-map" aria-hidden="true" />
           <div className="card v2-card" aria-hidden="true">
@@ -391,8 +425,7 @@ export default function ActivityDetailPage() {
   if (!session && loadError) {
     return (
       <div className="screen v2-det v2-det-page" data-testid="activity-detail-screen">
-        <style>{V2_STYLES}</style>
-        <div className="screen-header"><div><h1 className="screen-title">Sortie indisponible</h1></div></div>
+                <div className="screen-header"><div><h1 className="screen-title">Sortie indisponible</h1></div></div>
         <div className="card v2-card" role="alert" data-testid="activity-detail-error">
           <div className="card-title">La sortie n’a pas pu être chargée</div>
           <p className="muted-text">{loadError}</p>
@@ -411,8 +444,7 @@ export default function ActivityDetailPage() {
   if (!session) {
     return (
       <div className="screen v2-det v2-det-page" data-testid="activity-detail-screen">
-        <style>{V2_STYLES}</style>
-        <div className="screen-header"><div><h1 className="screen-title">Sortie introuvable</h1></div></div>
+                <div className="screen-header"><div><h1 className="screen-title">Sortie introuvable</h1></div></div>
         <div className="card v2-card" data-testid="activity-detail-not-found">
           <p className="empty-state">Cette sortie n’existe plus ou ne vous appartient pas.</p>
           <div className="v2-stack">
@@ -442,8 +474,7 @@ export default function ActivityDetailPage() {
 
   return (
     <div className="screen activity-detail-screen v2-det v2-det-page" data-testid="activity-detail-screen" aria-busy={busy}>
-      <style>{V2_STYLES}</style>
-      <div className="screen-header">
+            <div className="screen-header">
         <div>
           <h1 className="screen-title" data-testid="activity-detail-title">{heading}</h1>
           <div className="screen-sub" data-testid="activity-detail-subtitle">
@@ -456,12 +487,11 @@ export default function ActivityDetailPage() {
       {pts.length > 0 ? (
         <div className="activity-detail-map-wrap v2-map-wrap">
           <div
-            className="activity-map"
+            className="activity-map activity-detail-map"
             ref={containerRef}
             role="region"
             aria-label="Carte du tracé"
             data-testid="activity-detail-map"
-            style={{ height: 'min(40vh, 400px)', borderRadius: 16 }}
           />
         </div>
       ) : (
@@ -785,67 +815,3 @@ function CharCount({ value, max, testId }: { value: number; max: number; testId:
   );
 }
 
-const V2_STYLES = `
-.v2-det{--v2-line:color-mix(in srgb,currentColor 14%,transparent)}
-.v2-det-page{max-width:720px;width:100%;margin-inline:auto;padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}
-.v2-det-sheet{display:contents}
-.v2-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.v2-det :focus-visible{outline:2px solid var(--gold,#D8CA82);outline-offset:2px}
-.v2-det .btn,.v2-det .chip,.v2-det .text-button{min-height:44px}
-.v2-det .chip{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
-.v2-det .v2-card{margin:12px}
-.v2-det h2.card-title{margin-top:0}
-.v2-map-wrap{margin:0 12px;border-radius:16px;overflow:hidden}
-.v2-nomap{display:flex;flex-direction:column;gap:6px;margin:0 12px;padding:16px;border:1px dashed var(--v2-line);border-radius:16px;background:var(--surface-2)}
-.v2-nomap span{font-size:.9rem;line-height:1.4;color:var(--muted)}
-.v2-hero{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.v2-hero strong{display:block;font-size:clamp(2rem,10vw,3.2rem);line-height:1.05;font-weight:800;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.v2-hero span,.v2-grid4 span{display:block;margin-top:4px;font-size:.78rem;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
-.v2-grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px;padding-top:14px;border-top:1px solid var(--v2-line)}
-.v2-grid4 strong{display:block;font-size:1.2rem;line-height:1.2;font-variant-numeric:tabular-nums}
-.v2-meta-line{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:14px;font-size:.85rem;color:var(--muted)}
-.v2-react-row{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px}
-.v2-det .v2-react-row .btn{min-height:48px;margin:0}
-.v2-det .v2-report{display:block;margin-top:10px;font-size:.85rem;color:var(--muted)}
-.v2-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.v2-field{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--surface-2)}
-.v2-field p{margin:4px 0 0;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
-.v2-field-public{border-left:3px solid var(--gold,#D8CA82)}
-.v2-field-private{border:1px dashed var(--v2-line)}
-.v2-label{display:block;margin-bottom:6px;font-size:.8rem;font-weight:600;letter-spacing:.03em;color:var(--muted)}
-.v2-label small{font-weight:400}
-.v2-field .v2-label{margin-bottom:0}
-.v2-placeholder{color:var(--muted);font-style:italic}
-.v2-det .v2-help{margin:8px 0 0;font-size:.85rem;line-height:1.4;color:var(--muted)}
-.v2-det .v2-gold{color:var(--gold,#D8CA82)}
-.v2-det .v2-sub{display:flex;flex-direction:column;gap:8px;margin-top:16px;padding-top:16px;border-top:1px solid var(--v2-line)}
-.v2-det .v2-sub>*{margin-top:0;margin-bottom:0}
-.v2-det .v2-sub .v2-label{margin-bottom:0}
-.v2-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.v2-det .v2-two .btn{margin:0}
-.v2-det .v2-full{width:100%;margin-top:14px}
-.v2-det .v2-primary{min-height:52px}
-.v2-stack{display:flex;flex-direction:column;gap:8px;margin-top:12px}
-.v2-actions{display:flex;flex-direction:column}
-.v2-action{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:52px;padding:8px 2px;border:0;border-bottom:1px solid var(--v2-line);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.v2-action:last-child{border-bottom:0}
-.v2-action:disabled{opacity:.5;cursor:not-allowed}
-.v2-det .activity-export-hint{display:block;margin-top:8px}
-.v2-danger{margin:24px 12px 12px;padding:14px;border:1px solid #e8837a;border-radius:16px}
-.v2-danger p{margin:0;font-size:.85rem;line-height:1.4;color:var(--muted)}
-.v2-det .v2-danger .v2-full{margin-top:10px}
-.v2-count{font-variant-numeric:tabular-nums}
-.v2-count-near{color:var(--gold,#D8CA82);font-weight:600}
-.v2-count-full{color:#e8837a;font-weight:700}
-.v2-spin{display:inline-block;width:14px;height:14px;margin-right:8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:v2-rotate .7s linear infinite}
-.v2-skel{display:block;border-radius:12px;background:var(--v2-line);animation:v2-pulse 1.2s ease-in-out infinite}
-.v2-skel-map{height:min(40vh,400px);margin:0 12px;border-radius:16px}
-.v2-skel-big{height:52px}
-.v2-skel-cell{height:40px}
-.v2-skel-line{height:14px;margin-bottom:10px}
-.v2-det .v2-loading-text{margin:0 12px;text-align:center}
-@keyframes v2-pulse{50%{opacity:.45}}
-@keyframes v2-rotate{to{transform:rotate(360deg)}}
-@media (max-width:360px){.v2-grid4{grid-template-columns:repeat(2,1fr)}}
-@media (prefers-reduced-motion:reduce){.v2-skel,.v2-spin{animation:none}}
-`;
