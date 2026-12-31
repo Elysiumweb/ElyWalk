@@ -34,6 +34,7 @@ import { exportFilename, findResidualData } from '../lib/account';
 import { shareJsonFile } from '../lib/export';
 import { ACCOUNT_DELETION_URL, DATA_DELETION_URL } from '../lib/constants';
 import { APP_VERSION_LABEL } from '../lib/version';
+import { requestOnboardingReplay } from '../lib/onboardingReplay';
 
 /**
  * Réglages (D07).
@@ -259,6 +260,9 @@ export default function SettingsPage() {
           <a href="/legal/terms">CGU</a> · <a href="/legal/privacy">Confidentialité</a> ·{' '}
           <a href="/legal/notices">Mentions légales</a> ·{' '}
           <a href="mailto:contact@elysium-esport.fr?subject=Feedback%20ElyWalk">Donner mon avis</a> ·{' '}
+          <button className="text-button inline-link" onClick={() => requestOnboardingReplay()} data-testid="replay-onboarding">
+            Revoir l’introduction
+          </button> ·{' '}
           <button className="text-button inline-link" onClick={() => navigate('/whats-new')}>Nouveautés</button> ·{' '}
           <button className="text-button inline-link" onClick={() => navigate('/diagnostics')} data-testid="diagnostics-link">
             Diagnostic

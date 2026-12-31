@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Ban, Bell, Calendar, CalendarPlus, Link2, MapPin, MoreHorizontal, Navigation, Pencil, Plus, Users, XCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -17,6 +17,7 @@ import { buildEventIcs, downloadIcs, icsFilename } from '../lib/ics';
 import { shareUrlForPath } from '../lib/share';
 import { createCommunityEvent, watchCommunityEvents, joinCommunityEvent, leaveCommunityEvent, updateCommunityEvent, getProfiles } from '../lib/db';
 import { listEstablishments, type Establishment } from '../lib/establishments';
+import { establishmentToSuggestion } from '../lib/establishmentSearch';
 import { eventDate, getEventReminder, rescheduleEventReminders, setEventReminder } from '../lib/eventReminders';
 import type { CommunityEvent, UserProfile } from '../lib/types';
 
@@ -57,6 +58,10 @@ export default function EventsPageV2() {
   const location = useLocation();
   const [events, setEvents] = useState<CommunityEvent[]>([]);
   const [establishments, setEstablishments] = useState<Establishment[]>([]);
+  const establishmentSuggestions = useMemo(
+    () => establishments.filter((e) => Number.isFinite(e.lat) && Number.isFinite(e.lng)).map(establishmentToSuggestion),
+    [establishments],
+  );
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<CommunityEvent | null>(null);
   const [title, setTitle] = useState(''); const [desc, setDesc] = useState('');
@@ -470,7 +475,8 @@ export default function EventsPageV2() {
             value={address}
             onChange={(value) => { setAddress(value); setAddressPoint(null); }}
             onSelect={(suggestion) => setAddressPoint({ lat: suggestion.lat, lng: suggestion.lng })}
-            placeholder="Ex. Entrée principale du parc"
+            placeholder="Nom d’un établissement ou lieu — ex. Entrée principale du parc"
+            extraSuggestions={establishmentSuggestions}
             helpText="Tapez les premières lettres : les adresses connues d’OpenStreetMap sont proposées. Choisir une suggestion place la sortie sur la carte et rend l’itinéraire fiable."
             testId="event-address"
           />

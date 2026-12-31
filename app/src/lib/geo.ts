@@ -5,6 +5,10 @@ export interface Coords {
   lat: number;
   lng: number;
   accuracy?: number;
+  /** Vitesse instantanée en m/s, quand le capteur la fournit (guidage voiture). */
+  speed?: number;
+  /** Cap en degrés (0 = nord), quand le capteur le fournit. */
+  heading?: number;
 }
 
 /**
@@ -38,6 +42,8 @@ export async function getCurrentPosition(options: { silent?: boolean; highAccura
       lat: pos.coords.latitude,
       lng: pos.coords.longitude,
       accuracy: pos.coords.accuracy,
+      speed: pos.coords.speed ?? undefined,
+      heading: pos.coords.heading ?? undefined,
     };
   }
 
@@ -51,7 +57,13 @@ export async function getCurrentPosition(options: { silent?: boolean; highAccura
       maximumAge: 30000,
     })
   );
-  return { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy };
+  return {
+    lat: pos.coords.latitude,
+    lng: pos.coords.longitude,
+    accuracy: pos.coords.accuracy,
+    speed: pos.coords.speed ?? undefined,
+    heading: pos.coords.heading ?? undefined,
+  };
 }
 
 /**
@@ -103,7 +115,13 @@ export function watchPosition(
       const id = await Geolocation.watchPosition(
         { enableHighAccuracy: highAccuracy, timeout: 15000, maximumAge: 2000 },
         (pos, err) => {
-          if (pos) emit({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy });
+          if (pos) emit({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+            speed: pos.coords.speed ?? undefined,
+            heading: pos.coords.heading ?? undefined,
+          });
           else if (err) onError?.(new Error(err.message || 'Position indisponible.'));
         }
       ).catch((e) => {
@@ -120,7 +138,13 @@ export function watchPosition(
       return;
     }
     const id = navigator.geolocation.watchPosition(
-      (pos) => emit({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+      (pos) => emit({
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy: pos.coords.accuracy,
+        speed: pos.coords.speed ?? undefined,
+        heading: pos.coords.heading ?? undefined,
+      }),
       (err) => onError?.(new Error(err.message || 'Position indisponible.')),
       // `maximumAge` court : sans cela, les navigateurs peuvent resservir une
       // position vieille de plusieurs minutes (carte figée).

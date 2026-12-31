@@ -7,6 +7,23 @@ import { addBaseMap } from '../lib/mapTiles';
 import { showEndOfActivityAd } from '../lib/ads';
 import { hapticSuccess } from '../lib/haptics';
 import {
+  fetchRoadDataAlongRoute,
+  speedLimitNearPosition,
+  ROAD_SIGN_ICONS,
+  ROAD_SIGN_LABELS,
+  roadSignLabel,
+  type ParsedRoadData,
+  type RoadSignKind,
+  type SpeedLimitAt,
+} from '../lib/roadSigns';
+import {
+  announceNavigation,
+  isVoiceEnabled,
+  nextGuidanceAnnouncement,
+  setNavigationSpeechEnabled,
+  setVoiceEnabled,
+} from '../lib/voiceCoach';
+import {
   formatDuration,
   formatRouteDistance,
   planRoute,
@@ -46,19 +63,26 @@ const MODE_LABEL: Record<TravelMode, string> = {
 /**
  * **Guidage GPS dans l'application** (bug « Rencontres → Itinéraire »).
  *
- * Avant : la feuille d'itinéraire empilait la liste des consignes sous une
- * carte statique — ce n'est pas un GPS. Désormais, « Démarrer » ouvre cet écran
- * plein écran :
- *
  * - la carte suit la position (niveau de zoom de conduite, recentrage continu) ;
  * - le tracé est dessiné, l'étape en cours est mise en avant ;
  * - un bandeau affiche la **distance et la durée restantes**, la prochaine
  *   manœuvre (flèche + texte) et le nom de la destination ;
+ * - les manœuvres sont **annoncées à voix haute** (« Dans 200 mètres, tournez
+ *   à gauche… ») à 300 / 120 / 40 m, avec possibilité de les couper ;
+ * - en voiture : **compteur de vitesse** GPS, **limitation** de la voie
+ *   (OpenStreetMap : tag `maxspeed`, sinon estimation par type de voie) et
+ *   repères **feux rouges / stops** le long du tracé ;
  * - la progression est calculée par rapport au tracé (projection du point sur
- *   le segment le plus proche), pas par rapport au point de départ, donc un
- *   détour ou une sortie de route ne fausse pas le reste à parcourir ;
+ *   le segment le plus proche), pas par rapport au point de départ ;
  * - l'écran reste allumé si l'API le permet (`wakeLock`), et un bouton
  *   « Recentrer » réactive le suivi après un déplacement manuel de la carte.
+ *
+ * **Écran gris après la publicité (bug corrigé)** : la carte s'initialisait
+ * sous l'interstitiel, WebView en pause, avec une taille de 0 px et une seule
+ * `invalidateSize` à 80 ms — jamais rejouée au retour de l'annonce. Désormais
+ * le parent attend la fin de la pub avant d'ouvrir ce guidage, et la carte se
+ * réinvalide/redessine à chaque reprise de visibilité et à chaque changement
+ * de taille (`ResizeObserver`, `visibilitychange`, `focus`, `pageshow`).
  *
  * Aucune redirection vers Google Maps : tout se passe dans ElyWalk.
  */
@@ -75,15 +99,57 @@ export default function NavigationView({
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
+  const signsLayerRef = useRef<L.LayerGroup | null>(null);
   const userMarkerRef = useRef<L.Marker | null>(null);
   const followRef = useRef(true);
   const lastPositionRef = useRef<LatLng | null>(null);
+  const lastPositionAtRef = useRef<number | null>(null);
+  const speedRef = useRef<number | null>(null);
+  const planRef = useRef<RoutePlan | null>(initialPlan || null);
+  const fittedForRef = useRef<string | null>(null);
+  const announcedRef = useRef<Set<string>>(new Set());
+  const departedRef = useRef(false);
+  const arrivalAnnouncedRef = useRef(false);
+  const arrivalHandledRef = useRef(false);
 
   const [plan, setPlan] = useState<RoutePlan | null>(initialPlan || null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [position, setPosition] = useState<LatLng | null>(start || null);
   const [following, setFollowing] = useState(true);
+  const [speedKmh, setSpeedKmh] = useState<number | null>(null);
+  const [speedLimit, setSpeedLimit] = useState<SpeedLimitAt | null>(null);
+  const [roadData, setRoadData] = useState<ParsedRoadData | null>(null);
+  const [voiceOn, setVoiceOn] = useState(true);
+  /** Incrémenté à chaque retour au premier plan : force le redessin du tracé. */
+  const [sizeEpoch, setSizeEpoch] = useState(0);
+
+  planRef.current = plan;
+
+  // Réglage vocal courant (bouton 🔊/🔇 de l'écran de guidage).
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void isVoiceEnabled()
+      .then((enabled) => {
+        if (!cancelled) {
+          setVoiceOn(enabled);
+          setNavigationSpeechEnabled(enabled);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const toggleVoice = () => {
+    const next = !voiceOn;
+    setVoiceOn(next);
+    setNavigationSpeechEnabled(next);
+    void setVoiceEnabled(next).catch(() => undefined);
+    if (next) announceNavigation('Annonces vocales activées.');
+  };
 
   // Le plan fourni par la feuille « Itinéraire » évite un second calcul réseau.
   useEffect(() => {
@@ -114,33 +180,102 @@ export default function NavigationView({
     };
   }, [open, initialPlan, start?.lat, start?.lng, destination?.lat, destination?.lng, mode]);
 
-  // Carte plein écran du guidage.
+  // Nouvelle session de guidage : on réarme annonces, cadrage et repères.
+  useEffect(() => {
+    if (!open) {
+      announcedRef.current.clear();
+      departedRef.current = false;
+      arrivalAnnouncedRef.current = false;
+      arrivalHandledRef.current = false;
+      fittedForRef.current = null;
+      return;
+    }
+    announcedRef.current.clear();
+    departedRef.current = false;
+    arrivalAnnouncedRef.current = false;
+    arrivalHandledRef.current = false;
+    fittedForRef.current = null;
+    setRoadData(null);
+    setSpeedLimit(null);
+    speedRef.current = null;
+    setSpeedKmh(null);
+  }, [open, destination?.lat, destination?.lng, mode]);
+
+  // Carte plein écran du guidage — robuste aux interruptions (pub, retour écran).
   useEffect(() => {
     if (!open || !mapElRef.current || mapRef.current) return;
-    const map = L.map(mapElRef.current, {
+    const container = mapElRef.current;
+    const firstGeometryPoint = planRef.current?.geometry?.[0];
+    const centerPoint = start || destination || firstGeometryPoint;
+    const map = L.map(container, {
       zoomControl: false,
       attributionControl: true,
-      center: [destination?.lat ?? 46.6, destination?.lng ?? 2.4],
-      zoom: 16,
+      center: [centerPoint?.lat ?? 46.6, centerPoint?.lng ?? 2.4],
+      zoom: centerPoint ? 16 : 6,
     });
     addBaseMap(map, { style: 'voyager' });
     routeLayerRef.current = L.layerGroup().addTo(map);
+    signsLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     // Un déplacement manuel suspend le suivi : l'utilisateur garde la main.
     map.on('dragstart', () => {
       followRef.current = false;
       setFollowing(false);
     });
-    setTimeout(() => map.invalidateSize(), 80);
+
+    const invalidate = () => {
+      if (container.clientWidth > 0 && container.clientHeight > 0) map.invalidateSize();
+    };
+    const timers = [80, 300, 900].map((ms) => window.setTimeout(invalidate, ms));
+    invalidate();
+
+    // La taille réelle n'est connue qu'après montage (et après une pub) :
+    // on réinvalide dès que le conteneur obtient ses dimensions, et on
+    // recadre sur le tracé la première fois que c'est possible.
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            invalidate();
+            const currentPlan = planRef.current;
+            const key = currentPlan ? `${mode}|${currentPlan.distanceM}|${currentPlan.geometry[0]?.lat}` : null;
+            if (currentPlan?.geometry?.length && key && fittedForRef.current !== key && container.clientWidth > 0) {
+              fittedForRef.current = key;
+              map.fitBounds(L.latLngBounds(currentPlan.geometry.map((p) => [p.lat, p.lng] as [number, number])), {
+                padding: [40, 60],
+              });
+            }
+          })
+        : null;
+    resizeObserver?.observe(container);
+
+    // Reprise après interstitiel / arrière-plan : Leaflet a pu garder une
+    // taille 0 ou des tuiles en pause — on réinvalide et on redessine le tracé.
+    const onVisible = () => {
+      if (document.visibilityState === 'hidden') return;
+      invalidate();
+      window.setTimeout(invalidate, 120);
+      setSizeEpoch((n) => n + 1);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('pageshow', onVisible);
+
     return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      resizeObserver?.disconnect();
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('pageshow', onVisible);
       map.remove();
       mapRef.current = null;
       routeLayerRef.current = null;
+      signsLayerRef.current = null;
       userMarkerRef.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  // Tracé + repère de destination.
+  // Tracé + repère de destination (redessiné aussi à chaque retour au premier plan).
   useEffect(() => {
     const map = mapRef.current;
     const layer = routeLayerRef.current;
@@ -168,13 +303,73 @@ export default function NavigationView({
         .addTo(layer)
         .bindTooltip(destinationName);
     }
-    if (plan?.geometry?.length && !position) {
-      map.fitBounds(L.latLngBounds(plan.geometry.map((p) => [p.lat, p.lng] as [number, number])), {
-        padding: [40, 60],
-      });
+    // Premier cadrage complet du tracé (une fois par itinéraire), puis le
+    // suivi de position prend le relais.
+    const fitKey = plan ? `${mode}|${plan.distanceM}|${plan.geometry[0]?.lat}` : null;
+    if (plan?.geometry?.length && fitKey && fittedForRef.current !== fitKey) {
+      const container = mapElRef.current;
+      if (container && container.clientWidth > 0) {
+        fittedForRef.current = fitKey;
+        map.fitBounds(L.latLngBounds(plan.geometry.map((p) => [p.lat, p.lng] as [number, number])), {
+          padding: [40, 60],
+        });
+      }
     }
-    setTimeout(() => map.invalidateSize(), 40);
-  }, [open, plan, destination?.lat, destination?.lng, destinationName, mode]);
+    const timer = window.setTimeout(() => map.invalidateSize(), 40);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, plan, destination?.lat, destination?.lng, destinationName, mode, sizeEpoch]);
+
+  // Toute la signalisation cartographiée le long du tracé (voiture uniquement,
+  // OpenStreetMap via Overpass) : feux, stops, cédez-le-passage, passages
+  // piétons, travaux, radars fixes, passages à niveau, ronds-points.
+  useEffect(() => {
+    const map = mapRef.current;
+    const layer = signsLayerRef.current;
+    if (!map || !layer || !open) return;
+    layer.clearLayers();
+    for (const sign of roadData?.signs || []) {
+      L.marker([sign.lat, sign.lng], {
+        icon: L.divIcon({
+          className: 'ely-road-sign-wrap',
+          html: `<div class="ely-road-sign ely-road-sign-${sign.kind}">${ROAD_SIGN_ICONS[sign.kind]}</div>`,
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+        }),
+        keyboard: false,
+      })
+        .addTo(layer)
+        .bindTooltip(roadSignLabel(sign));
+    }
+  }, [open, roadData, sizeEpoch]);
+
+  useEffect(() => {
+    if (!open || mode !== 'car' || !plan?.geometry?.length) {
+      setRoadData(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchRoadDataAlongRoute(plan.geometry)
+      .then((data) => {
+        if (!cancelled) setRoadData(data);
+      })
+      .catch(() => {
+        if (!cancelled) setRoadData(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, mode, plan?.distanceM, destination?.lat, destination?.lng]);
+
+  // Limitation de vitesse applicable à la position courante (voiture).
+  useEffect(() => {
+    if (!open || mode !== 'car' || !position || !roadData?.ways?.length) {
+      setSpeedLimit(null);
+      return;
+    }
+    setSpeedLimit(speedLimitNearPosition(roadData.ways, position));
+  }, [open, mode, position?.lat, position?.lng, roadData]);
 
   // Suivi de la position : le point bleu reste au centre tant que l'utilisateur
   // n'a pas déplacé la carte.
@@ -200,7 +395,27 @@ export default function NavigationView({
 
     const apply = (pos: Coords) => {
       const next = { lat: pos.lat, lng: pos.lng };
+      const now = Date.now();
+      // Vitesse : capteur GPS si disponible, sinon dérivée des points successifs
+      // (lissée, et écartée si elle est physiquement incohérente avec le mode).
+      let measured: number | null = null;
+      if (pos.speed != null && Number.isFinite(pos.speed) && pos.speed >= 0) {
+        measured = pos.speed * 3.6;
+      } else if (lastPositionRef.current && lastPositionAtRef.current) {
+        const dt = (now - lastPositionAtRef.current) / 1000;
+        if (dt >= 1) {
+          const raw = (haversineM(lastPositionRef.current, next) / dt) * 3.6;
+          const plausibleMax = mode === 'car' ? 200 : mode === 'bike' ? 60 : 25;
+          if (raw <= plausibleMax) measured = raw;
+        }
+      }
+      if (measured != null) {
+        const smoothed = speedRef.current == null ? measured : speedRef.current * 0.6 + measured * 0.4;
+        speedRef.current = smoothed;
+        setSpeedKmh(smoothed < 1 ? 0 : smoothed);
+      }
       lastPositionRef.current = next;
+      lastPositionAtRef.current = now;
       setPosition(next);
       drawUser(next);
     };
@@ -233,7 +448,8 @@ export default function NavigationView({
       cancelled = true;
       watcher.stop();
     };
-  }, [open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, mode]);
 
   // Écran allumé pendant le guidage (best effort : l'API n'existe pas partout).
   useEffect(() => {
@@ -292,26 +508,31 @@ export default function NavigationView({
     const etaS = plan ? Math.round(plan.durationS * (1 - ratio)) : 0;
     // Prochaine manœuvre : première consigne située devant nous sur le tracé.
     let nextStep: RouteStep | null = null;
+    let nextStepIndex = -1;
     const steps = plan?.steps || [];
-    for (const step of steps) {
+    for (let i = 0; i < steps.length; i += 1) {
+      const step = steps[i];
       if (!step.at) continue;
       const distanceToStep = haversineM(position, step.at);
       if (distanceToStep > 25) {
         nextStep = step;
+        nextStepIndex = i;
         break;
       }
     }
-    if (!nextStep && steps.length) nextStep = steps[steps.length - 1];
+    if (!nextStep && steps.length) {
+      nextStep = steps[steps.length - 1];
+      nextStepIndex = steps.length - 1;
+    }
     return {
       remaining: Math.max(0, Math.round(remaining)),
       etaS,
       ratio,
       nextStep,
+      nextStepIndex,
       distanceToNext: nextStep?.at ? Math.round(haversineM(position, nextStep.at)) : null,
     };
   }, [plan, position?.lat, position?.lng]);
-
-  if (!open) return null;
 
   const arrived = progress ? progress.remaining < 30 : false;
 
@@ -320,7 +541,6 @@ export default function NavigationView({
    * la fin d'une sortie GPS) et retour haptique. Une seule fois par trajet :
    * sans ce garde-fou, chaque point GPS sous 30 m affichait une annonce.
    */
-  const arrivalHandledRef = useRef(false);
   useEffect(() => {
     if (!open) { arrivalHandledRef.current = false; return; }
     if (!arrived || arrivalHandledRef.current) return;
@@ -328,9 +548,49 @@ export default function NavigationView({
     void hapticSuccess();
     void showEndOfActivityAd();
   }, [open, arrived]);
+
+  // Annonces vocales des manœuvres (« Dans 200 mètres, tournez à droite… »).
+  useEffect(() => {
+    if (!open || !plan || loading || error) return;
+    if (!departedRef.current) {
+      departedRef.current = true;
+      announceNavigation(`Guidage démarré, ${MODE_LABEL[mode]} vers ${destinationName}.`);
+      return;
+    }
+    if (arrived) {
+      if (!arrivalAnnouncedRef.current) {
+        arrivalAnnouncedRef.current = true;
+        announceNavigation('Vous êtes arrivé à destination.');
+      }
+      return;
+    }
+    const step = progress?.nextStep;
+    if (!step?.at || progress?.distanceToNext == null) return;
+    const stepKey = `step-${progress.nextStepIndex}-${step.at.lat.toFixed(5)},${step.at.lng.toFixed(5)}`;
+    const announcement = nextGuidanceAnnouncement(step, stepKey, progress.distanceToNext, announcedRef.current);
+    if (announcement) {
+      announcedRef.current.add(announcement.key);
+      announceNavigation(announcement.text);
+    }
+  }, [open, plan, loading, error, arrived, progress?.nextStep, progress?.nextStepIndex, progress?.distanceToNext, mode, destinationName, voiceOn]);
+
+  if (!open) return null;
+
   const nextInstruction = arrived
     ? 'Vous êtes arrivé à destination'
     : progress?.nextStep?.instruction || plan?.steps?.[0]?.instruction || `Suivez le tracé ${MODE_LABEL[mode]}`;
+  const overLimit = speedLimit != null && speedKmh != null && speedKmh > speedLimit.kmh;
+  const showSpeedo = (mode === 'car' || mode === 'bike') && speedKmh != null;
+
+  // Légende de la signalisation présente sur le parcours (mode voiture) :
+  // un compteur par type réellement rencontré sur le tracé.
+  const signLegend: { kind: RoadSignKind; count: number }[] = [];
+  if (mode === 'car' && roadData?.signs?.length) {
+    const counts = new Map<RoadSignKind, number>();
+    for (const sign of roadData.signs) counts.set(sign.kind, (counts.get(sign.kind) || 0) + 1);
+    for (const [kind, count] of counts) signLegend.push({ kind, count });
+    signLegend.sort((a, b) => b.count - a.count);
+  }
 
   return (
     <div className="nav-overlay" role="dialog" aria-modal="true" aria-label="Guidage GPS" data-testid="navigation-view">
@@ -344,12 +604,23 @@ export default function NavigationView({
           <span className="nav-destination-label">Destination</span>
           <strong>{destinationName}</strong>
         </div>
+        <button
+          type="button"
+          className={`nav-voice ${voiceOn ? 'nav-voice-on' : ''}`}
+          onClick={toggleVoice}
+          aria-pressed={voiceOn}
+          aria-label={voiceOn ? 'Couper les annonces vocales' : 'Activer les annonces vocales'}
+          title={voiceOn ? 'Annonces vocales activées' : 'Annonces vocales coupées'}
+          data-testid="navigation-voice-toggle"
+        >
+          <span aria-hidden="true">{voiceOn ? '🔊' : '🔇'}</span>
+        </button>
       </div>
 
       <div className="nav-instruction" data-testid="navigation-instruction">
         {loading && (
           <div className="nav-loading">
-            <span className="spinner" style={{ width: 18, height: 18, borderWidth: 2 }} />
+            <span className="spinner spinner-sm" aria-hidden="true" />
             Calcul de l’itinéraire…
           </div>
         )}
@@ -391,6 +662,39 @@ export default function NavigationView({
           </>
         )}
       </div>
+
+      {showSpeedo && (
+        <div
+          className={`nav-speedo ${overLimit ? 'nav-speedo-over' : ''}`}
+          data-testid="navigation-speedo"
+          role="status"
+          aria-label={`Vitesse ${Math.round(speedKmh)} kilomètres par heure${speedLimit ? `, limitation ${speedLimit.kmh}` : ''}`}
+        >
+          {mode === 'car' && speedLimit && (
+            <span
+              className="nav-speed-limit"
+              data-testid="navigation-speed-limit"
+              title={speedLimit.source === 'tag' ? 'Limitation relevée sur la carte (OpenStreetMap)' : 'Limitation estimée selon le type de voie'}
+            >
+              {speedLimit.kmh}
+            </span>
+          )}
+          <span className="nav-speed-value">
+            <strong data-testid="navigation-speed">{Math.round(speedKmh)}</strong>
+            <small>km/h</small>
+          </span>
+        </div>
+      )}
+
+      {signLegend.length > 0 && (
+        <div className="nav-sign-legend" data-testid="navigation-sign-legend" aria-label="Signalisation le long du parcours">
+          {signLegend.map(({ kind, count }) => (
+            <span key={kind} className="nav-sign-legend-item">
+              <span aria-hidden="true">{ROAD_SIGN_ICONS[kind]}</span> {ROAD_SIGN_LABELS[kind]} ×{count}
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="nav-bottom">
         {plan && (

@@ -139,3 +139,39 @@ describe('surfaces sémantiques', () => {
     expect(cardRule).toContain('var(--surface-card-top)');
   });
 });
+
+/**
+ * §2.2 — couleurs codées en dur dans les styles en ligne.
+ *
+ * Les feuilles passent par les jetons (adaptés à chaque thème) : un hex dans
+ * un `style={{ ... }}` ne suit jamais le thème clair/contraste. Leaflet et le
+ * canvas (tracés, tuiles) sont exclus : ils dessinent sur la carte, pas sur
+ * une surface de l'app.
+ */
+describe('§2.2 — aucun hex sombre codé en dur dans les styles en ligne', () => {
+  const { readdirSync, statSync } = require('node:fs') as typeof import('node:fs');
+  const { join } = require('node:path') as typeof import('node:path');
+
+  function tsxFiles(dir: string): string[] {
+    const out: string[] = [];
+    for (const name of readdirSync(dir)) {
+      const full = join(dir, name);
+      if (statSync(full).isDirectory()) out.push(...tsxFiles(full));
+      else if (name.endsWith('.tsx') && !name.endsWith('.test.tsx')) out.push(full);
+    }
+    return out;
+  }
+
+  it('les styles en ligne utilisent les jetons sémantiques', () => {
+    const offenders: string[] = [];
+    for (const file of tsxFiles('src')) {
+      const source = readFileSync(file, 'utf8');
+      for (const match of source.matchAll(/style=\{\{([^}]*(?:\{[^}]*\}[^}]*)*)\}\}/g)) {
+        const body = match[1];
+        if (/#[0-9a-fA-F]{3,8}\b/.test(body)) offenders.push(`${file} :: ${body.trim().slice(0, 80)}`);
+        if (/rgba\(\s*216\s*,\s*202\s*,\s*130/.test(body)) offenders.push(`${file} :: or codé en dur`);
+      }
+    }
+    expect(offenders, offenders.join('\n')).toEqual([]);
+  });
+});

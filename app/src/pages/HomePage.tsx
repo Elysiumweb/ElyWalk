@@ -305,7 +305,7 @@ export default function HomePage() {
       {celebration && (
         <div className="celebration-overlay" role="status" aria-live="polite">
           <div className="celebration-card pop-in">
-            <div className="celebration-confetti" aria-hidden="true" style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
+            <div className="celebration-confetti celebration-confetti-row" aria-hidden="true">
               <StarIcon size={18} /><StarIcon size={26} /><StarIcon size={18} />
             </div>
             <strong>{celebration}</strong>
@@ -327,20 +327,18 @@ export default function HomePage() {
         <div className="header-actions">
           <button
             type="button"
-            className="badge"
+            className="badge plain-btn"
             onClick={() => setShowTiers(true)}
             aria-label="Voir le barème ElyCoins"
-            style={{ cursor: 'pointer', font: 'inherit', border: 0 }}
             data-testid="home-balance-badge"
           >
             <CoinIcon /> {fmtCoins(profile?.elycoins || 0)} EC
           </button>
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-sm icon-btn-pad"
             onClick={() => navigate('/search')}
             aria-label="Rechercher un marcheur, un parcours, un lieu"
-            style={{ padding: 8, lineHeight: 0 }}
             data-testid="home-search-button"
           >
             <SearchIcon />
@@ -353,7 +351,7 @@ export default function HomePage() {
       <div className="gold-hero">
         <img src="/deco-1.webp" className="hero-deco" alt="" />
         <ProgressRing progress={steps / dailyGoal}>
-          <div className="display" style={{ fontSize: 34, color: 'var(--white)' }} data-testid="today-steps-value">
+          <div className="display today-steps-big" data-testid="today-steps-value">
             {fmtNumber(steps)}
           </div>
           <div className="goal-label">
@@ -366,15 +364,15 @@ export default function HomePage() {
         </ProgressRing>
 
         {!isNative && (
-          <p className="muted-xs web-counter-note" style={{ marginTop: 12, textAlign: 'center' }} data-testid="web-counter-note">
+          <p className="muted-xs web-counter-note web-counter-center" data-testid="web-counter-note">
             <strong>Compteur en mode aperçu</strong> — le navigateur n’accède pas au capteur de pas. Ouvrez ElyWalk sur votre téléphone Android.
           </p>
         )}
 
         {isNative && perm !== 'granted' && (
-          <div className="card" style={{ marginTop: 12 }} data-testid="permission-card">
+          <div className="card mt-12" data-testid="permission-card">
             <div className="card-title">Activer le comptage des pas</div>
-            <p className="muted-text" style={{ marginBottom: 'var(--space-3)' }}>
+            <p className="muted-text mb-3">
               ElyWalk utilise le capteur de pas de votre téléphone, même lorsque
               l’application est fermée. Autorisez « Activité physique » — une
               notification discrète restera visible pour continuer à compter.
@@ -385,10 +383,10 @@ export default function HomePage() {
           </div>
         )}
 
-        <section className={`daily-action ${canValidate ? '' : 'daily-action-done'}`} aria-live="polite" style={{ marginTop: 16 }}>
+        <section className={`daily-action daily-action-gap ${canValidate ? '' : 'daily-action-done'}`} aria-live="polite">
           {alreadyValidated && (
-            <div className="validation-success" data-testid="validation-status" style={{ alignItems: 'center' }}>
-              <span aria-hidden="true" style={{ lineHeight: 0 }}><CheckIcon /></span>
+            <div className="validation-success validation-success-center" data-testid="validation-status">
+              <span aria-hidden="true" className="line-icon"><CheckIcon /></span>
               <div>
                 <strong>{newSteps > 0 ? 'Encore des pas à valider' : 'Journée à jour'}</strong>
                 <small>
@@ -482,29 +480,29 @@ export default function HomePage() {
       <div className="card streak-freeze-card" data-testid="streak-level-card">
         <div className="card-title">Série &amp; niveau</div>
         <div className="list-row">
-          <div className="row-main" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="row-main row-main-icon">
             <span className="stat-icon" aria-hidden="true"><FlameIcon /></span>
-            <div className="row-title" style={{ fontSize: 14 }}>Jours d’affilée</div>
+            <div className="row-title title-14">Jours d’affilée</div>
           </div>
           <div className="row-value" data-testid="streak-days-value">{profile?.streak || 0}</div>
         </div>
         <div className="list-row">
-          <div className="row-main" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="row-main row-main-icon">
             <span className="stat-icon" aria-hidden="true"><SnowflakeIcon /></span>
-            <div className="row-title" style={{ fontSize: 14 }}>Gels disponibles</div>
+            <div className="row-title title-14">Gels disponibles</div>
           </div>
           <div className="row-value freeze-count" data-testid="streak-freeze-count">{freezes}</div>
         </div>
         {profile && (
-          <div className="list-row" style={{ borderBottom: 0 }}>
-            <div className="row-main" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="list-row no-border-bottom">
+            <div className="row-main row-main-icon">
               <span className="stat-icon" aria-hidden="true"><StarIcon /></span>
-              <div className="row-title" style={{ fontSize: 14 }}>Niveau actuel</div>
+              <div className="row-title title-14">Niveau actuel</div>
             </div>
             <div className="row-value"><LevelBadge totalSteps={profile.totalSteps} /></div>
           </div>
         )}
-        <p className="muted-xs" style={{ marginTop: 8 }}>
+        <p className="muted-xs mt-8">
           Un gel rattrape automatiquement une journée manquée : votre série ne repart plus forcément à 1.
         </p>
       </div>
@@ -538,7 +536,7 @@ export default function HomePage() {
         {STEP_TIERS.map((t) => (
           <div className="list-row" key={t.min}>
             <div className="row-main">
-              <div className="row-title" style={{ fontSize: 14 }}>
+              <div className="row-title title-14">
                 {t.max === Infinity
                   ? `${fmtNumber(t.min)}+ pas`
                   : `${fmtNumber(t.min)} – ${fmtNumber(t.max)} pas`}
@@ -549,13 +547,13 @@ export default function HomePage() {
         ))}
         <div className="list-row">
           <div className="row-main">
-            <div className="row-title" style={{ fontSize: 14 }}>1 pub récompensée</div>
+            <div className="row-title title-14">1 pub récompensée</div>
           </div>
           <div className="row-value">0,1 EC</div>
         </div>
         <div className="list-row">
           <div className="row-main">
-            <div className="row-title" style={{ fontSize: 14 }}>1000 ElyCoins</div>
+            <div className="row-title title-14">1000 ElyCoins</div>
           </div>
           <div className="row-value">1 €</div>
         </div>

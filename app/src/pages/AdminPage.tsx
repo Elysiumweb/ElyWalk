@@ -29,6 +29,12 @@ import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { backfillBlockedUsers, reviewReport, watchReports } from '../lib/safety';
 import Sheet from '../components/Sheet';
+import { Skeleton } from '../components/AsyncState';
+import {
+  downloadCsv,
+  filterAdminRows,
+  paginateAdminRows,
+} from '../lib/adminLists';
 import ConfirmSheet from '../components/ConfirmSheet';
 
 type Tab = 'partners' | 'withdrawals' | 'establishments' | 'reports' | 'challenges' | 'release' | 'maintenance';
@@ -40,6 +46,18 @@ export default function AdminPage() {
   const location = useLocation();
   const goBack = () => location.key === 'default' ? navigate('/profile', { replace: true }) : navigate(-1);
   const [tab, setTab] = useState<Tab>('partners');
+  // §2.9 — recherche / filtre de statut / pagination des listes de gestion.
+  const [adminQuery, setAdminQuery] = useState('');
+  const [adminStatus, setAdminStatus] = useState('all');
+  const [adminPage, setAdminPage] = useState(1);
+  const switchTab = (next: Tab) => {
+    setTab(next);
+    setAdminQuery('');
+    setAdminStatus('all');
+    setAdminPage(1);
+  };
+  const updateAdminQuery = (value: string) => { setAdminQuery(value); setAdminPage(1); };
+  const updateAdminStatus = (value: string) => { setAdminStatus(value); setAdminPage(1); };
   const [partnerReqs, setPartnerReqs] = useState<PartnerRequest[]>([]);
   const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
   const [establishments, setEstablishments] = useState<Establishment[]>([]);
@@ -200,6 +218,34 @@ export default function AdminPage() {
   };
 
   const isAdmin = isPresidentUid(profile?.uid);
+
+  // Vues filtrées/paginées des listes de gestion (§2.9) : recherche par nom
+  // (organisation, utilisateur, e-mail, adresse…), filtre par statut, pages
+  // de 20. L'export CSV porte les lignes filtrées complètes, pas que la page.
+  const partnerFiltered = filterAdminRows(partnerReqs, {
+    query: adminQuery, status: adminStatus,
+    getText: (row) => `${row.organization} ${row.userName} ${row.contactEmail} ${row.message}`,
+    getStatus: (row) => row.status,
+  });
+  const withdrawalFiltered = filterAdminRows(withdrawals, {
+    query: adminQuery, status: adminStatus,
+    getText: (row) => `${row.userName} ${row.paypalEmail || ''} ${row.type}`,
+    getStatus: (row) => row.status,
+  });
+  const reportFiltered = filterAdminRows(reports, {
+    query: adminQuery, status: adminStatus,
+    getText: (row) => `${row.targetType} ${row.reason} ${row.details || ''} ${row.targetId}`,
+    getStatus: (row) => row.status,
+  });
+  const establishmentFiltered = filterAdminRows(establishments, {
+    query: adminQuery,
+    getText: (row) => `${row.name} ${row.address} ${row.description || ''}`,
+  });
+  const partnerView = paginateAdminRows(partnerFiltered, adminPage);
+  const withdrawalView = paginateAdminRows(withdrawalFiltered, adminPage);
+  const reportView = paginateAdminRows(reportFiltered, adminPage);
+  const establishmentView = paginateAdminRows(establishmentFiltered, adminPage);
+
 
   const reload = () => {
     setLoading(true);
@@ -379,43 +425,43 @@ export default function AdminPage() {
       <div className="chip-row">
         <button
           className={`chip ${tab === 'partners' ? 'chip-active' : ''}`}
-          onClick={() => setTab('partners')}
+          onClick={() => switchTab('partners')}
           data-testid="admin-tab-partners"
         >
           Partenariats ({partnerReqs.length})
         </button>
         <button
           className={`chip ${tab === 'withdrawals' ? 'chip-active' : ''}`}
-          onClick={() => setTab('withdrawals')}
+          onClick={() => switchTab('withdrawals')}
           data-testid="admin-tab-withdrawals"
         >
           Retraits ({withdrawals.filter((w) => w.status === 'pending').length})
         </button>
-        <button className={`chip ${tab === 'reports' ? 'chip-active' : ''}`} onClick={() => setTab('reports')} data-testid="admin-tab-reports">Signalements ({reports.filter(r=>r.status==='open').length})</button>
+        <button className={`chip ${tab === 'reports' ? 'chip-active' : ''}`} onClick={() => switchTab('reports')} data-testid="admin-tab-reports">Signalements ({reports.filter(r=>r.status==='open').length})</button>
         <button
           className={`chip ${tab === 'establishments' ? 'chip-active' : ''}`}
-          onClick={() => setTab('establishments')}
+          onClick={() => switchTab('establishments')}
           data-testid="admin-tab-establishments"
         >
           Établissements ({establishments.length})
         </button>
         <button
           className={`chip ${tab === 'challenges' ? 'chip-active' : ''}`}
-          onClick={() => setTab('challenges')}
+          onClick={() => switchTab('challenges')}
           data-testid="admin-tab-challenges"
         >
           Barème des défis
         </button>
         <button
           className={`chip ${tab === 'release' ? 'chip-active' : ''}`}
-          onClick={() => setTab('release')}
+          onClick={() => switchTab('release')}
           data-testid="admin-tab-release"
         >
           Mise à jour
         </button>
         <button
           className={`chip ${tab === 'maintenance' ? 'chip-active' : ''}`}
-          onClick={() => setTab('maintenance')}
+          onClick={() => switchTab('maintenance')}
           data-testid="admin-tab-maintenance"
         >
           Maintenance
@@ -423,23 +469,46 @@ export default function AdminPage() {
       </div>
 
       {loading ? (
-        <div className="empty-state">Chargement...</div>
+        <Skeleton rows={4} label="Chargement de l’administration" />
       ) : tab === 'partners' ? (
         <div className="card">
           <div className="card-title">Demandes de partenariat</div>
+          <div className="admin-toolbar">
+            <div className="admin-search-row">
+              <label className="v2-sr" htmlFor="admin-partner-search">Rechercher une demande de partenariat</label>
+              <input id="admin-partner-search" className="input" type="search" value={adminQuery} onChange={(e) => updateAdminQuery(e.target.value)} placeholder="Rechercher une organisation, un nom, un e-mail…" data-testid="admin-partner-search" />
+              <label className="v2-sr" htmlFor="admin-partner-status">Filtrer par statut</label>
+              <select id="admin-partner-status" className="input admin-status-select" value={adminStatus} onChange={(e) => updateAdminStatus(e.target.value)} data-testid="admin-partner-status">
+                <option value="all">Tous les statuts</option>
+                <option value="pending">Nouvelle</option>
+                <option value="read">Lue</option>
+                <option value="accepted">Acceptée</option>
+                <option value="rejected">Refusée</option>
+              </select>
+              <button className="btn btn-outline btn-sm" onClick={() => downloadCsv('demandes-partenariat.csv', ['Organisation','Utilisateur','E-mail','Message','Statut','Date'], partnerFiltered.map((row) => [row.organization, row.userName, row.contactEmail, row.message, row.status, new Date(row.createdAt).toLocaleDateString('fr-FR')]))} data-testid="admin-partners-export">
+                Exporter en CSV
+              </button>
+            </div>
+            <div className="card-help" data-testid="admin-partner-count">{partnerView.total} demande(s)</div>
+          </div>
           {partnerReqs.length === 0 ? (
             <div className="empty-state" data-testid="admin-partners-empty">
               <div className="display">Aucune demande</div>
             </div>
+          ) : partnerView.pageItems.length === 0 ? (
+            <div className="empty-state" data-testid="admin-partners-no-result">
+              <div className="display">Aucun résultat</div>
+              <div className="row-sub">Aucune demande ne correspond à la recherche ou au statut sélectionné.</div>
+            </div>
           ) : (
-            partnerReqs.map((p) => (
-              <div key={p.id} style={{ padding: '12px 0', borderBottom: '1px solid rgba(216,202,130,0.08)' }} data-testid="admin-partner-row">
+            partnerView.pageItems.map((p) => (
+              <div key={p.id} className="admin-row" data-testid="admin-partner-row">
                 <div className="row-title">{p.organization}</div>
                 <div className="row-sub">
                   Par {p.userName} · {p.contactEmail} · {new Date(p.createdAt).toLocaleDateString('fr-FR')}
                 </div>
-                <p style={{ fontSize: 13.5, margin: '8px 0', color: 'var(--white)' }}>{p.message}</p>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <p className="admin-row-msg">{p.message}</p>
+                <div className="row-wrap-flex">
                   <span className={`badge ${p.status === 'accepted' ? 'badge-success' : p.status === 'rejected' ? 'badge-danger' : 'badge-muted'}`}>
                     {p.status === 'pending' ? 'Nouvelle' : p.status === 'read' ? 'Lue' : p.status === 'accepted' ? 'Acceptée' : 'Refusée'}
                   </span>
@@ -462,17 +531,47 @@ export default function AdminPage() {
               </div>
             ))
           )}
+          {partnerView.pageCount > 1 && (
+            <div className="admin-pager" data-testid="admin-partner-pager">
+              <button className="btn btn-outline btn-sm" disabled={adminPage <= 1} onClick={() => setAdminPage(adminPage - 1)}>Précédent</button>
+              <span className="row-sub">Page {partnerView.page} sur {partnerView.pageCount}</span>
+              <button className="btn btn-outline btn-sm" disabled={adminPage >= partnerView.pageCount} onClick={() => setAdminPage(adminPage + 1)}>Suivant</button>
+            </div>
+          )}
         </div>
       ) : tab === 'withdrawals' ? (
         <div className="card">
           <div className="card-title">Demandes de retrait &amp; donations</div>
+          <div className="admin-toolbar">
+            <div className="admin-search-row">
+              <label className="v2-sr" htmlFor="admin-withdrawal-search">Rechercher un retrait ou un don</label>
+              <input id="admin-withdrawal-search" className="input" type="search" value={adminQuery} onChange={(e) => updateAdminQuery(e.target.value)} placeholder="Rechercher un utilisateur, un e-mail PayPal…" data-testid="admin-withdrawal-search" />
+              <label className="v2-sr" htmlFor="admin-withdrawal-status">Filtrer par statut</label>
+              <select id="admin-withdrawal-status" className="input admin-status-select" value={adminStatus} onChange={(e) => updateAdminStatus(e.target.value)} data-testid="admin-withdrawal-status">
+                <option value="all">Tous les statuts</option>
+                <option value="pending">En attente</option>
+                <option value="paid">Payée</option>
+                <option value="received">Reçue</option>
+                <option value="rejected">Refusée</option>
+              </select>
+              <button className="btn btn-outline btn-sm" onClick={() => downloadCsv('retraits.csv', ['Utilisateur','E-mail PayPal','Type','Montant (EC)','Statut','Date'], withdrawalFiltered.map((row) => [row.userName, row.paypalEmail || '', row.type, row.coins, row.status, new Date(row.createdAt).toLocaleDateString('fr-FR')]))} data-testid="admin-withdrawals-export">
+                Exporter en CSV
+              </button>
+            </div>
+            <div className="card-help" data-testid="admin-withdrawal-count">{withdrawalView.total} demande(s)</div>
+          </div>
           {withdrawals.length === 0 ? (
             <div className="empty-state" data-testid="admin-withdrawals-empty">
               <div className="display">Aucune demande</div>
             </div>
+          ) : withdrawalView.pageItems.length === 0 ? (
+            <div className="empty-state" data-testid="admin-withdrawals-no-result">
+              <div className="display">Aucun résultat</div>
+              <div className="row-sub">Aucune demande ne correspond à la recherche ou au statut sélectionné.</div>
+            </div>
           ) : (
-            withdrawals.map((w) => (
-              <div key={w.id} style={{ padding: '12px 0', borderBottom: '1px solid rgba(216,202,130,0.08)' }} data-testid="admin-withdrawal-row">
+            withdrawalView.pageItems.map((w) => (
+              <div key={w.id} className="admin-row" data-testid="admin-withdrawal-row">
                 <div className="row-title">
                   {w.userName} — {w.type === 'paypal' ? fmtEuros(w.coins) : `${fmtCoins(w.coins)} EC`}
                 </div>
@@ -480,7 +579,7 @@ export default function AdminPage() {
                   {w.type === 'paypal' ? `PayPal : ${w.paypalEmail}` : w.type === 'donation' ? 'Donation Elysium' : 'Partenaire'} ·{' '}
                   {new Date(w.createdAt).toLocaleDateString('fr-FR')}
                 </div>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+                <div className="row-wrap-flex mt-8">
                   <span className={`badge ${w.status === 'paid' || w.status === 'received' ? 'badge-success' : w.status === 'rejected' ? 'badge-danger' : 'badge-muted'}`}>
                     {w.status === 'pending' ? 'En attente' : w.status === 'paid' ? 'Payé' : w.status === 'received' ? 'Donation reçue' : 'Refusé'}
                   </span>
@@ -693,12 +792,39 @@ export default function AdminPage() {
           </p>
         </div>
       ) : tab === 'reports' ? (
-        <div className="card" data-testid="moderation-queue"><div className="card-title">File de modération</div><p className="card-help">Chaque décision est datée et conservée dans l’historique du signalement.</p>{reports.length===0?<div className="empty-state">Aucun signalement.</div>:reports.map(report=><article key={report.id} style={{padding:'12px 0',borderBottom:'1px solid var(--gold-border)'}} data-testid="report-row"><div style={{display:'flex',justifyContent:'space-between',gap:8}}><strong>{report.targetType} · {report.reason}</strong><span className="badge">{report.status}</span></div><div className="row-sub">Contenu {report.targetId} · signalé le {new Date(report.createdAt).toLocaleString('fr-FR')}</div>{report.details&&<p>{report.details}</p>}<div className="route-actions">{report.status==='open'&&<button className="btn btn-outline btn-sm" onClick={()=>openModeration(report,'reviewing')}>Prendre en charge</button>}<button className="btn btn-gold btn-sm" onClick={()=>openModeration(report,'resolved')}>Résoudre</button><button className="btn btn-ghost btn-sm" onClick={()=>openModeration(report,'dismissed')}>Classer sans suite</button></div>{report.history.length>0&&<div className="moderation-history">{report.history.map((action,index)=><div key={index}>{new Date(action.createdAt).toLocaleString('fr-FR')} · {action.status} · {action.note||'Sans note'}</div>)}</div>}</article>)}</div>
+        <div className="card" data-testid="moderation-queue">
+          <div className="card-title">File de modération</div>
+          <p className="card-help">Chaque décision est datée et conservée dans l’historique du signalement.</p>
+          <div className="admin-toolbar">
+            <div className="admin-search-row">
+              <label className="v2-sr" htmlFor="admin-report-search">Rechercher un signalement</label>
+              <input id="admin-report-search" className="input" type="search" value={adminQuery} onChange={(e) => updateAdminQuery(e.target.value)} placeholder="Rechercher un motif, un détail, un identifiant…" data-testid="admin-report-search" />
+              <label className="v2-sr" htmlFor="admin-report-status">Filtrer par statut</label>
+              <select id="admin-report-status" className="input admin-status-select" value={adminStatus} onChange={(e) => updateAdminStatus(e.target.value)} data-testid="admin-report-status">
+                <option value="all">Tous les statuts</option>
+                <option value="open">Ouvert</option>
+                <option value="reviewing">En examen</option>
+                <option value="resolved">Résolu</option>
+                <option value="dismissed">Classé sans suite</option>
+              </select>
+              <button className="btn btn-outline btn-sm" onClick={() => downloadCsv('signalements.csv', ['Cible','Motif','Détails','Statut','Date'], reportFiltered.map((row) => [row.targetType, row.reason, row.details || '', row.status, new Date(row.createdAt).toLocaleDateString('fr-FR')]))} data-testid="admin-reports-export">Exporter en CSV</button>
+            </div>
+            <div className="card-help" data-testid="admin-report-count">{reportView.total} signalement(s)</div>
+          </div>
+          {reports.length===0?<div className="empty-state">Aucun signalement.</div>:reportView.pageItems.length===0?<div className="empty-state" data-testid="admin-reports-no-result">Aucun signalement ne correspond à la recherche ou au statut sélectionné.</div>:reportView.pageItems.map(report=><article key={report.id} className="report-row" data-testid="report-row"><div className="admin-row-head"><strong>{report.targetType} · {report.reason}</strong><span className="badge">{report.status}</span></div><div className="row-sub">Contenu {report.targetId} · signalé le {new Date(report.createdAt).toLocaleString('fr-FR')}</div>{report.details&&<p>{report.details}</p>}<div className="route-actions">{report.status==='open'&&<button className="btn btn-outline btn-sm" onClick={()=>openModeration(report,'reviewing')}>Prendre en charge</button>}<button className="btn btn-gold btn-sm" onClick={()=>openModeration(report,'resolved')}>Résoudre</button><button className="btn btn-ghost btn-sm" onClick={()=>openModeration(report,'dismissed')}>Classer sans suite</button></div>{report.history.length>0&&<div className="moderation-history">{report.history.map((action,index)=><div key={index}>{new Date(action.createdAt).toLocaleString('fr-FR')} · {action.status} · {action.note||'Sans note'}</div>)}</div>}</article>)}
+          {reportView.pageCount > 1 && (
+            <div className="admin-pager" data-testid="admin-report-pager">
+              <button className="btn btn-outline btn-sm" disabled={adminPage <= 1} onClick={() => setAdminPage(adminPage - 1)}>Précédent</button>
+              <span className="row-sub">Page {reportView.page} sur {reportView.pageCount}</span>
+              <button className="btn btn-outline btn-sm" disabled={adminPage >= reportView.pageCount} onClick={() => setAdminPage(adminPage + 1)}>Suivant</button>
+            </div>
+          )}
+        </div>
       ) : (
         <>
           <div className="card" data-testid="admin-establishment-form">
             <div className="card-title">Nouvelle fiche établissement</div>
-            <p style={{ color: 'var(--muted)', fontSize: 13, marginBottom: 14 }}>
+            <p className="muted-13 mb-14">
               La fiche apparaîtra sur la carte à l’adresse indiquée, pour promouvoir le partenaire.
             </p>
             <div className="field">
@@ -733,18 +859,18 @@ export default function AdminPage() {
             </div>
             <div className="field">
               <label>Logo</label>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div className="row-flex">
                 {estLogo ? (
-                  <img src={estLogo} alt="Logo" style={{ width: 52, height: 52, borderRadius: 12, objectFit: 'cover', border: '1px solid var(--gold-border)' }} />
+                  <img src={estLogo} alt="Logo" className="admin-logo-52" />
                 ) : (
-                  <div className="avatar" style={{ width: 52, height: 52, borderRadius: 12 }}>?</div>
+                  <div className="avatar avatar-52">?</div>
                 )}
-                <label className="btn btn-ghost btn-sm" style={{ cursor: 'pointer' }}>
+                <label className="btn btn-ghost btn-sm link-safe">
                   Choisir une image
                   <input
                     type="file"
                     accept="image/*"
-                    style={{ display: 'none' }}
+                    className="hidden-input"
                     onChange={(e) => onLogoFile(e.target.files?.[0] || null)}
                     data-testid="establishment-logo-input"
                   />
@@ -757,16 +883,29 @@ export default function AdminPage() {
           </div>
 
           <div className="card">
-            <div className="card-title">Établissements publiés</div>
+            <div className="card-title">Établissements publiés ({establishments.length})</div>
+            <div className="admin-toolbar">
+              <div className="admin-search-row">
+                <label className="v2-sr" htmlFor="admin-establishment-search">Rechercher un établissement</label>
+                <input id="admin-establishment-search" className="input" type="search" value={adminQuery} onChange={(e) => updateAdminQuery(e.target.value)} placeholder="Rechercher un établissement par son nom ou son adresse…" data-testid="admin-establishment-search" />
+                <button className="btn btn-outline btn-sm" onClick={() => downloadCsv('etablissements.csv', ['Nom','Adresse','Description','Latitude','Longitude'], establishmentFiltered.map((row) => [row.name, row.address, row.description || '', row.lat, row.lng]))} data-testid="admin-establishments-export">Exporter en CSV</button>
+              </div>
+              <div className="card-help" data-testid="admin-establishment-count">{establishmentView.total} établissement(s)</div>
+            </div>
             {establishments.length === 0 ? (
               <div className="empty-state" data-testid="admin-establishments-empty">
                 <div className="display">Aucun établissement</div>
               </div>
+            ) : establishmentView.pageItems.length === 0 ? (
+              <div className="empty-state" data-testid="admin-establishments-no-result">
+                <div className="display">Aucun résultat</div>
+                <div className="row-sub">Aucun établissement ne correspond à la recherche.</div>
+              </div>
             ) : (
-              establishments.map((e) => (
+              establishmentView.pageItems.map((e) => (
                 <div className="list-row" key={e.id} data-testid="admin-establishment-row">
                   {e.logoDataUrl ? (
-                    <img src={e.logoDataUrl} alt="" style={{ width: 42, height: 42, borderRadius: 10, objectFit: 'cover', border: '1px solid var(--gold-border)' }} />
+                    <img src={e.logoDataUrl} alt="" className="admin-logo-42" />
                   ) : (
                     <div className="avatar">{e.name.charAt(0).toUpperCase()}</div>
                   )}
@@ -779,6 +918,13 @@ export default function AdminPage() {
                   </button>
                 </div>
               ))
+            )}
+            {establishmentView.pageCount > 1 && (
+              <div className="admin-pager" data-testid="admin-establishment-pager">
+                <button className="btn btn-outline btn-sm" disabled={adminPage <= 1} onClick={() => setAdminPage(adminPage - 1)}>Précédent</button>
+                <span className="row-sub">Page {establishmentView.page} sur {establishmentView.pageCount}</span>
+                <button className="btn btn-outline btn-sm" disabled={adminPage >= establishmentView.pageCount} onClick={() => setAdminPage(adminPage + 1)}>Suivant</button>
+              </div>
             )}
           </div>
         </>

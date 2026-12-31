@@ -22,8 +22,6 @@ const QUICK_AMOUNTS = [
   { id: 'max', label: 'Max', ratio: 1 },
 ];
 
-const hintStyle = { color: 'var(--muted)', fontSize: 13 };
-const errorStyle = { color: 'var(--danger)', fontSize: 13, marginTop: 6 };
 
 /** A1.4 — libellé du jour (hors composant : dépend de la langue). */
 function dayLabel(value: number, isFr: boolean): string {
@@ -169,7 +167,7 @@ export default function WalletPage() {
   const donateAmountError = amountError('donation');
 
   const quickAmounts = (prefix: string) => (
-    <div className="chip-row" style={{ marginTop: 8 }} data-testid={`${prefix}-quick-amounts`}>
+    <div className="chip-row mt-8" data-testid={`${prefix}-quick-amounts`}>
       {QUICK_AMOUNTS.map((q) => (
         <button
           key={q.id}
@@ -196,7 +194,7 @@ export default function WalletPage() {
   };
 
   const dayHeading = (label: string) => (
-    <div className="row-sub" style={{ fontWeight: 600, marginTop: 16, textTransform: 'capitalize' }} data-testid="history-day-heading">
+    <div className="row-sub gc-label-strong" data-testid="history-day-heading">
       {label}
     </div>
   );
@@ -217,25 +215,25 @@ export default function WalletPage() {
         <img src="/deco-2.webp" className="gc-deco" alt="" />
         <div className="gc-label">{t('wallet.balance')}</div>
         <div className="gc-balance" data-testid="wallet-balance">
-          {fmtCoins(balance, locale)} <span style={{ fontSize: 17 }}>EC</span>
+          {fmtCoins(balance, locale)} <span className="balance-unit">EC</span>
         </div>
         <div className="gc-euro" data-testid="wallet-euro-value">
           ≈ {formatNumber(coinsToEuros(balance), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €
         </div>
         {!isExcluded && (
-          <div style={{ marginTop: 14 }} data-testid="withdraw-progress">
+          <div className="mt-14" data-testid="withdraw-progress">
             <div
               role="progressbar"
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={progress}
               aria-label={isFr ? 'Progression vers le minimum de retrait' : 'Progress to minimum withdrawal'}
-              style={{ position: 'relative', height: 4, borderRadius: 4, overflow: 'hidden' }}
+              className="withdraw-track"
             >
-              <div style={{ position: 'absolute', inset: 0, background: 'currentColor', opacity: 0.2 }} />
-              <div style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: `${progress}%`, background: 'currentColor' }} />
+              <div className="withdraw-track-base" />
+              <div className="withdraw-track-fill" style={{ width: `${progress}%` }} />
             </div>
-            <div className="gc-label" style={{ marginTop: 8 }} data-testid="withdraw-progress-label">
+            <div className="gc-label mt-8" data-testid="withdraw-progress-label">
               {canWithdraw
                 ? (isFr ? 'Retrait disponible' : 'Withdrawal available')
                 : (isFr ? `Il vous manque ${fmtCoins(missingCoins, locale)} EC pour retirer (minimum ${fmtCoins(MIN_PAYPAL_COINS, locale)} EC)` : `You need ${fmtCoins(missingCoins, locale)} EC more to withdraw (minimum ${fmtCoins(MIN_PAYPAL_COINS, locale)} EC)`)}
@@ -246,7 +244,7 @@ export default function WalletPage() {
 
       {isExcluded && (
         <div className="card" data-testid="president-excluded-notice">
-          <p style={hintStyle}>
+          <p className="muted-13">
             👑 {isFr
               ? `En tant que ${profile?.role === 'president' ? 'Président' : 'Co-Président'}, vous êtes exclu de la conversion en argent et des avantages partenaires mais vos ElyCoins comptent au classement ! Les donations restent possibles.`
               : `As ${profile?.role === 'president' ? 'President' : 'Co-President'}, you are excluded from cash conversion and partner benefits, but your ElyCoins count in the leaderboard! Donations remain possible.`}
@@ -269,7 +267,7 @@ export default function WalletPage() {
               {t('wallet.paypal')}
             </button>
             {!canWithdraw && (
-              <p id="withdraw-disabled-reason" style={{ ...hintStyle, marginTop: 8 }} data-testid="withdraw-disabled-reason">
+              <p id="withdraw-disabled-reason" className="muted-13 mt-8" data-testid="withdraw-disabled-reason">
                 {isFr
                   ? `Retrait possible à partir de ${fmtCoins(MIN_PAYPAL_COINS, locale)} EC (1 €). Encore ${fmtCoins(missingCoins, locale)} EC à gagner.`
                   : `Withdrawal available from ${fmtCoins(MIN_PAYPAL_COINS, locale)} EC (€1). ${fmtCoins(missingCoins, locale)} EC left to earn.`}
@@ -323,12 +321,11 @@ export default function WalletPage() {
                   <div className="list-row" key={t.id} data-testid="transaction-row">
                     <span className="transaction-icon" aria-hidden="true">{transactionIcon(t.type)}</span>
                     <div className="row-main">
-                      <div className="row-title" style={{ fontSize: 14 }}>{t.note}</div>
+                      <div className="row-title title-14">{t.note}</div>
                       <div className="row-sub">{formatTime(t.createdAt)}</div>
                     </div>
                     <div
-                      className="row-value"
-                      style={{ color: t.coins >= 0 ? 'var(--success)' : 'var(--danger)', whiteSpace: 'nowrap' }}
+                      className={`row-value nowrap ${t.coins >= 0 ? 'success-text' : 'danger-text'}`}
                       aria-label={`${isFr ? (t.coins >= 0 ? 'Gain de' : 'Dépense de') : (t.coins >= 0 ? 'Earned' : 'Spent')} ${fmtCoins(Math.abs(t.coins), locale)} ElyCoins`}
                     >
                       {t.coins >= 0 ? '+' : ''}{fmtCoins(t.coins, locale)} EC
@@ -353,7 +350,7 @@ export default function WalletPage() {
                 {group.items.map((w) => (
                   <div className="list-row" key={w.id} data-testid="withdrawal-row">
                     <div className="row-main">
-                      <div className="row-title" style={{ fontSize: 14 }}>
+                      <div className="row-title title-14">
                         {w.type === 'paypal' ? `PayPal · ${w.paypalEmail}` : w.type === 'donation' ? (isFr ? 'Donation Elysium' : 'Elysium donation') : (isFr ? 'Partenaire' : 'Partner')}
                       </div>
                       <div className="row-sub">
@@ -371,7 +368,7 @@ export default function WalletPage() {
       {/* Vrais formulaires : Entrée valide, libellés associés, saisie conservée en cas d'erreur (D06). */}
       <Sheet open={paypalOpen} onClose={() => setPaypalOpen(false)} title={t('wallet.paypal')} testId="paypal-sheet">
         <form noValidate onSubmit={(event) => { event.preventDefault(); void submit('paypal'); }}>
-          <p style={{ ...hintStyle, marginBottom: 14 }}>
+          <p className="muted-13 mb-14">
             {isFr ? '1000 ElyCoins = 1 €. Le paiement sera envoyé sur votre compte PayPal après validation.' : '1000 ElyCoins = €1. The payment will be sent to your PayPal account after validation.'}
           </p>
           <div className="field">
@@ -389,7 +386,7 @@ export default function WalletPage() {
               data-testid="paypal-email-input"
             />
             {emailError && (
-              <div id="paypal-email-error" role="alert" style={errorStyle} data-testid="paypal-email-error">{emailError}</div>
+              <div id="paypal-email-error" role="alert" className="danger-text text-sm-13 mt-6" data-testid="paypal-email-error">{emailError}</div>
             )}
           </div>
           <div className="field">
@@ -407,11 +404,11 @@ export default function WalletPage() {
             />
             {quickAmounts('paypal')}
             {paypalAmountError ? (
-              <div id="paypal-amount-error" role="alert" style={errorStyle} data-testid="paypal-amount-error">{paypalAmountError}</div>
+              <div id="paypal-amount-error" role="alert" className="danger-text text-sm-13 mt-6" data-testid="paypal-amount-error">{paypalAmountError}</div>
             ) : (
-              <div id="paypal-amount-hint" style={{ ...hintStyle, marginTop: 6 }} data-testid="paypal-amount-euros">
+              <div id="paypal-amount-hint" className="muted-13 mt-6" data-testid="paypal-amount-euros">
                 {amountValid
-                  ? <span style={{ color: 'var(--gold)' }}>{isFr ? `Vous recevrez ${fmtEuros(amountCoins, locale)}` : `You will receive ${fmtEuros(amountCoins, locale)}`}</span>
+                  ? <span className="gold-text">{isFr ? `Vous recevrez ${fmtEuros(amountCoins, locale)}` : `You will receive ${fmtEuros(amountCoins, locale)}`}</span>
                   : `${isFr ? 'Solde disponible :' : 'Available balance:'} ${fmtCoins(balance, locale)} EC`}
               </div>
             )}
@@ -424,7 +421,7 @@ export default function WalletPage() {
 
       <Sheet open={donateOpen} onClose={() => setDonateOpen(false)} title={isFr ? 'Donation à Elysium' : 'Donation to Elysium'} testId="donate-sheet">
         <form noValidate onSubmit={(event) => { event.preventDefault(); void submit('donation'); }}>
-          <p style={{ ...hintStyle, marginBottom: 14 }}>
+          <p className="muted-13 mb-14">
             {isFr ? 'Transformez vos ElyCoins en soutien direct à l’association Elysium. 💛' : 'Turn your ElyCoins into direct support for the Elysium association. 💛'}
           </p>
           <div className="field">
@@ -442,11 +439,11 @@ export default function WalletPage() {
             />
             {quickAmounts('donate')}
             {donateAmountError ? (
-              <div id="donate-amount-error" role="alert" style={errorStyle} data-testid="donate-amount-error">{donateAmountError}</div>
+              <div id="donate-amount-error" role="alert" className="danger-text text-sm-13 mt-6" data-testid="donate-amount-error">{donateAmountError}</div>
             ) : (
-              <div id="donate-amount-hint" style={{ ...hintStyle, marginTop: 6 }} data-testid="donate-amount-euros">
+              <div id="donate-amount-hint" className="muted-13 mt-6" data-testid="donate-amount-euros">
                 {amountValid
-                  ? <span style={{ color: 'var(--gold)' }}>{isFr ? `Soit un don d’une valeur de ${fmtEuros(amountCoins, locale)}` : `A donation worth ${fmtEuros(amountCoins, locale)}`}</span>
+                  ? <span className="gold-text">{isFr ? `Soit un don d’une valeur de ${fmtEuros(amountCoins, locale)}` : `A donation worth ${fmtEuros(amountCoins, locale)}`}</span>
                   : `${isFr ? 'Solde disponible :' : 'Available balance:'} ${fmtCoins(balance, locale)} EC`}
               </div>
             )}

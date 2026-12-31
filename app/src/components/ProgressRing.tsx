@@ -22,7 +22,7 @@ export default function ProgressRing({
           cy={size / 2}
           r={r}
           fill="none"
-          stroke="rgba(216,202,130,0.14)"
+          stroke="var(--gold-dim)"
           strokeWidth={stroke}
         />
         <circle
@@ -30,7 +30,7 @@ export default function ProgressRing({
           cy={size / 2}
           r={r}
           fill="none"
-          stroke="#D8CA82"
+          stroke="var(--gold)"
           strokeWidth={stroke}
           strokeLinecap="round"
           strokeDasharray={c}

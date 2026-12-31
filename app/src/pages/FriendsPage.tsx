@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { fmtTime, fmtWhen } from '../lib/timeFormat';
 import { useToast } from '../components/Toast';
 import Sheet from '../components/Sheet';
 import ReportDialog from '../components/ReportDialog';
@@ -149,67 +150,6 @@ function Icon({ name, size = 18 }: { name: keyof typeof ICONS; size?: number }) 
   );
 }
 
-const fmtTime = (value: DirectMessage['createdAt']) =>
-  new Date(value).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-
-const fmtWhen = (ms: number) => {
-  const d = new Date(ms);
-  return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-    : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
-};
-
-const STYLES = `
-.fv2-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:16px}
-.fv2-tab{position:relative;display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;width:100%;white-space:nowrap}
-.fv2-pill{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;font-size:11px;line-height:1}
-.fv2-stack{display:flex;flex-direction:column;gap:16px}
-.fv2-anim{animation:fv2-in .22s ease-out both}
-@keyframes fv2-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.fv2-touch{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
-.fv2-icon-btn{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:12px;color:var(--muted);cursor:pointer;transition:color .15s ease,background-color .15s ease}
-.fv2-icon-btn:hover,.fv2-icon-btn:focus-visible{color:var(--gold);background:var(--gold-dim)}
-.fv2-highlight{border:1px solid var(--gold)}
-.fv2-code-row{display:flex;align-items:center;gap:8px}
-.fv2-code{flex:1;min-width:0;font-size:22px;color:var(--gold);letter-spacing:.2em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fv2-help{color:var(--muted);font-size:12px;line-height:1.45;margin:8px 0 0}
-.fv2-friend{padding:14px 0;border-top:1px solid rgba(128,128,128,.18)}
-.fv2-friend:first-of-type{border-top:0}
-.fv2-friend-head{display:flex;align-items:center;gap:12px}
-.fv2-friend-name{flex:1;min-width:0;min-height:44px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fv2-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0 12px}
-.fv2-stat{display:flex;flex-direction:column;gap:2px;min-width:0}
-.fv2-stat-value{display:flex;align-items:center;gap:5px;font-size:14px;font-weight:600;color:var(--white)}
-.fv2-stat-value svg{color:var(--gold)}
-.fv2-stat-label{font-size:11px;color:var(--muted)}
-.fv2-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.fv2-pending{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
-.fv2-conv{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:10px 0;background:transparent;border:0;border-top:1px solid rgba(128,128,128,.18);color:inherit;text-align:left;cursor:pointer;font:inherit}
-.fv2-conv:first-of-type{border-top:0}
-.fv2-conv-main{flex:1;min-width:0}
-.fv2-conv-preview{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fv2-conv-unread .fv2-conv-preview{color:var(--white);font-weight:600}
-.fv2-conv-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0}
-.fv2-conv-time{font-size:11px;color:var(--muted)}
-.fv2-chat{max-height:50vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:4px 0 12px;overscroll-behavior:contain}
-.fv2-msg{display:flex;align-items:flex-end;gap:2px;max-width:86%}
-.fv2-msg-me{align-self:flex-end;flex-direction:row-reverse}
-.fv2-msg-them{align-self:flex-start}
-.fv2-bubble{padding:9px 12px;border-radius:16px;font-size:14px;line-height:1.4;color:var(--white);white-space:pre-wrap;overflow-wrap:anywhere}
-.fv2-msg-me .fv2-bubble{background:var(--gold-dim);border-bottom-right-radius:4px}
-.fv2-msg-them .fv2-bubble{border:1px solid rgba(128,128,128,.28);border-bottom-left-radius:4px}
-.fv2-bubble-time{display:block;margin-top:3px;font-size:10px;color:var(--muted);text-align:right}
-.fv2-composer{display:flex;align-items:flex-end;gap:8px}
-.fv2-composer textarea{flex:1;min-width:0;min-height:44px;resize:none}
-.fv2-counter{display:block;margin-top:4px;font-size:11px;color:var(--muted);text-align:right}
-.fv2-modes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
-.fv2-inline{display:flex;align-items:flex-end;gap:8px}
-.fv2-inline .field{flex:1;min-width:0;margin-bottom:0}
-.fv2-note{color:var(--muted);font-size:13px;padding:14px 0;text-align:center}
-.fv2-menu{display:flex;flex-direction:column;gap:8px}
-.fv2-menu .btn{justify-content:flex-start}
-@media (prefers-reduced-motion:reduce){.fv2-anim{animation:none}.fv2-icon-btn{transition:none}}
-`;
 
 export default function FriendsPage() {
   const { profile } = useAuth();
@@ -502,7 +442,6 @@ export default function FriendsPage() {
 
   return (
     <div className="screen" data-testid="friends-screen">
-      <style>{STYLES}</style>
 
       <div className="screen-header">
         <div>

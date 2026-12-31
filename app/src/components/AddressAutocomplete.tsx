@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { searchAddresses, type AddressSuggestion, type LatLng } from '../lib/directions';
+import { mergeAddressSuggestions, searchAddresses, type AddressSuggestion, type LatLng } from '../lib/directions';
+import { establishmentNameScore, normalizePlaceText } from '../lib/establishmentSearch';
 
 interface AddressAutocompleteProps {
   value: string;
@@ -12,6 +13,14 @@ interface AddressAutocompleteProps {
   helpText?: string;
   /** Point de référence pour classer les propositions par proximité. */
   near?: LatLng | null;
+  /**
+   * Suggestions locales déjà chargées par l'écran (établissements
+   * partenaires sur la carte…) : elles sont filtrées par leur **nom** au fil
+   * de la frappe et proposées devant les résultats distants, sans attendre
+   * Photon/Nominatim — on peut ainsi viser « ESIEE Paris » sans connaître
+   * son adresse.
+   */
+  extraSuggestions?: AddressSuggestion[];
   /** Identifiant de test stable. */
   testId?: string;
   autoFocus?: boolean;
@@ -40,6 +49,7 @@ export default function AddressAutocomplete({
   ariaLabel,
   helpText,
   near,
+  extraSuggestions,
   testId,
   autoFocus,
   maxLength = 200,
@@ -51,6 +61,20 @@ export default function AddressAutocomplete({
   const [activeIndex, setActiveIndex] = useState(-1);
   const skipNextSearch = useRef(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
+
+  // Établissements locaux correspondant au nom tapé : réponse immédiate,
+  // sans réseau — la liste est déjà en mémoire côté écran parent.
+  const localMatches = (term: string): AddressSuggestion[] => {
+    if (!extraSuggestions?.length || term.length < 3) return [];
+    const words = normalizePlaceText(term).split(' ').filter(Boolean);
+    if (!words.length) return [];
+    return extraSuggestions
+      .filter((item) => {
+        const haystack = normalizePlaceText(`${item.name || ''} ${item.label}`);
+        return words.every((word) => haystack.includes(word));
+      })
+      .sort((a, b) => establishmentNameScore({ name: b.name || b.label, address: b.label, lat: b.lat, lng: b.lng }, term) - establishmentNameScore({ name: a.name || a.label, address: a.label, lat: a.lat, lng: a.lng }, term));
+  };
 
   // Recherche différée (300 ms) : évite un appel par touche.
   useEffect(() => {
@@ -64,15 +88,21 @@ export default function AddressAutocomplete({
       setLoading(false);
       return;
     }
+    const locals = localMatches(term);
+    if (locals.length) {
+      setSuggestions(locals);
+      setActiveIndex(-1);
+      setOpen(true);
+    }
     let cancelled = false;
     setLoading(true);
     const timer = setTimeout(() => {
       void searchAddresses(term, { limit: 6, near })
         .then((items) => {
           if (cancelled) return;
-          setSuggestions(items);
+          setSuggestions(mergeAddressSuggestions(locals, items));
           setActiveIndex(-1);
-          setOpen(items.length > 0);
+          setOpen(locals.length > 0 || items.length > 0);
         })
         .catch(() => {
           if (!cancelled) setSuggestions([]);
@@ -85,7 +115,7 @@ export default function AddressAutocomplete({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [value, near?.lat, near?.lng]);
+  }, [value, near?.lat, near?.lng, extraSuggestions]);
 
   // Ferme la liste au toucher en dehors du champ.
   useEffect(() => {
@@ -140,7 +170,7 @@ export default function AddressAutocomplete({
           autoFocus={autoFocus}
           value={value}
           maxLength={maxLength}
-          placeholder={placeholder || 'Ex. 12 rue de Rivoli, Paris'}
+          placeholder={placeholder || 'Nom d’un lieu ou adresse — ex. ESIEE Paris, 12 rue de Rivoli'}
           onChange={(e) => onChange(e.target.value)}
           onFocus={() => suggestions.length > 0 && setOpen(true)}
           onKeyDown={onKeyDown}
@@ -169,8 +199,9 @@ export default function AddressAutocomplete({
               }}
               onClick={() => choose(suggestion)}
               data-testid={testId ? `${testId}-option-${index}` : `address-option-${index}`}
+              data-kind={suggestion.kind || ''}
             >
-              <span aria-hidden="true">{addressIcon(suggestion.kind)}</span>
+              <span aria-hidden="true">{addressIcon(suggestion)}</span>
               <span className="address-suggestion-label">{suggestion.label}</span>
             </li>
           ))}
@@ -182,29 +213,36 @@ export default function AddressAutocomplete({
   );
 }
 
-/** Icône courte selon le type OpenStreetMap renvoyé par le géocodeur. */
-function addressIcon(kind?: string): string {
-  switch ((kind || '').toLowerCase()) {
-    case 'house':
-    case 'building':
-    case 'address':
-      return '🏠';
-    case 'street':
-    case 'road':
-    case 'highway':
-      return '🛣️';
-    case 'city':
-    case 'town':
-    case 'village':
-    case 'locality':
-      return '🏙️';
-    case 'park':
-    case 'garden':
-      return '🌳';
-    case 'station':
-    case 'railway':
-      return '🚉';
-    default:
-      return '📍';
-  }
+/**
+ * Icône courte selon le type OpenStreetMap renvoyé par le géocodeur
+ * (`kind` = valeur `osm_value` Photon / type Nominatim) : un établissement
+ * reconnu se distingue d'une simple adresse postale au premier coup d'œil.
+ */
+function addressIcon(suggestion: AddressSuggestion): string {
+  const k = (suggestion.kind || '').toLowerCase();
+  if (k === 'establishment') return '🏫';
+  if (/(university|school|college|kindergarten|library|education)/.test(k)) return '🎓';
+  if (/(cafe|coffee|tea)/.test(k)) return '☕';
+  if (/(restaurant|fast_food|food|bistro|brasserie|pizzeria)/.test(k)) return '🍽️';
+  if (/(bar|pub|brewery|nightclub)/.test(k)) return '🍺';
+  if (/bakery|patisserie|boulangerie/.test(k)) return '🥐';
+  if (/(pharmacy|hospital|clinic|dentist|doctors|health|veterinary)/.test(k)) return '💊';
+  if (/(fuel|charging|electric_vehicle)/.test(k)) return '⛽';
+  if (/parking/.test(k)) return '🅿️';
+  if (/(hotel|hostel|guest_house|motel|chalet|camp_site)/.test(k)) return '🏨';
+  if (/(museum|theatre|theater|cinema|arts_centre|attraction|gallery)/.test(k)) return '🎭';
+  if (/(gym|fitness|sport|stadium|swimming|pitch)/.test(k)) return '🏋️';
+  if (/(worship|church|mosque|synagogue|temple|chapel|religion)/.test(k)) return '⛪';
+  if (/aerodrome|airport/.test(k)) return '✈️';
+  if (/(station|railway|train|tram|subway|metro|halt)/.test(k)) return '🚉';
+  if (/bus_stop|bus_station|stop/.test(k)) return '🚌';
+  if (/(supermarket|department_store|mall|shop|store|boutique|clothes|marketplace)/.test(k)) return '🛍️';
+  if (/(bank|atm|post_office|post_box)/.test(k)) return '🏦';
+  if (/(park|garden|playground|nature|forest|beach)/.test(k)) return '🌳';
+  if (k === 'house' || k === 'building' || k === 'address' || k === 'residential') return '🏠';
+  if (k === 'street' || k === 'road' || k === 'highway') return '🛣️';
+  if (k === 'city' || k === 'town' || k === 'village' || k === 'locality') return '🏙️';
+  // Lieu nommé sans catégorie reconnue : plutôt un bâtiment/un établissement
+  // qu'une épingle générique.
+  return suggestion.name ? '🏢' : '📍';
 }

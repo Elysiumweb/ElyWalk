@@ -608,3 +608,91 @@ describe('searchAddresses', () => {
     }
   });
 });
+
+describe('recherche par nom de lieu (établissements)', () => {
+  it('conserve le nom propre du lieu devant la rue dans le libellé Photon', async () => {
+    const { photonLabel, mergeAddressSuggestions } = await import('./directions');
+    expect(
+      photonLabel(
+        { name: 'ESIEE Paris', street: 'Boulevard Descartes', postcode: '77420', city: 'Champs-sur-Marne' },
+        'fallback',
+      ),
+    ).toBe('ESIEE Paris, Boulevard Descartes, 77420 Champs-sur-Marne');
+    // Adresse simple : pas de nom redondant devant la rue.
+    expect(photonLabel({ street: 'Rue de Rivoli', postcode: '75004', city: 'Paris' }, 'x')).toBe(
+      'Rue de Rivoli, 75004 Paris',
+    );
+    // Fusion : l’établissement partenaire passe devant, sans doublon.
+    const merged = mergeAddressSuggestions(
+      [{ id: 'establishment-esiee', label: 'ESIEE Paris — 2 boulevard Descartes', lat: 48.839, lng: 2.584, kind: 'establishment', name: 'ESIEE Paris' }],
+      [
+        { id: 'osm-1', label: 'ESIEE Paris — 2 boulevard Descartes', lat: 48.839, lng: 2.584 },
+        { id: 'osm-2', label: 'Rue de Rivoli, 75004 Paris', lat: 48.8558, lng: 2.3553 },
+      ],
+    );
+    expect(merged.map((m) => m.id)).toEqual(['establishment-esiee', 'osm-2']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Recherche universelle par nom : tous les lieux OSM, pas que les partenaires
+// ---------------------------------------------------------------------------
+
+describe('recherche d’établissement par son nom (tous lieux, sans clé API)', () => {
+  it('la passe établissements fait ressortir le lieu nommé derrière une adresse générique', async () => {
+    const { searchAddresses } = await import('./directions');
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: any) => {
+      const url = String(input);
+      if (url.includes('osm_tag')) {
+        return {
+          ok: true,
+          json: async () => ({
+            features: [{
+              properties: { name: 'Café de Paris', housenumber: '12', street: 'Rue de Rivoli', postcode: '75004', city: 'Paris', osm_id: 99, osm_type: 'N', osm_value: 'cafe' },
+              geometry: { coordinates: [2.3553, 48.8558] },
+            }],
+          }),
+        } as any;
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          features: [{
+            properties: { housenumber: '12', street: 'Rue de Rivoli', postcode: '75004', city: 'Paris', osm_id: 42, osm_type: 'W', osm_value: 'house' },
+            geometry: { coordinates: [2.3553, 48.8558] },
+          }],
+        }),
+      } as any;
+    }) as any;
+    try {
+      const items = await searchAddresses('café de paris', { limit: 6 });
+      expect(items).toHaveLength(1);
+      expect(items[0].label.startsWith('Café de Paris')).toBe(true);
+      expect(items[0].name).toBe('Café de Paris');
+      expect(items[0].kind).toBe('cafe');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('le repli Nominatim reçoit un biais de proximité (viewbox) quand une position est connue', async () => {
+    const { searchAddresses } = await import('./directions');
+    const original = globalThis.fetch;
+    let nominatimUrl = '';
+    globalThis.fetch = (async (input: any) => {
+      const url = String(input);
+      if (url.includes('photon')) throw new Error('503');
+      nominatimUrl = url;
+      return { ok: true, json: async () => [] } as any;
+    }) as any;
+    try {
+      const items = await searchAddresses('gare de lyon horaires', { near: { lat: 48.85, lng: 2.35 } });
+      expect(items).toEqual([]);
+      expect(nominatimUrl).toContain('viewbox=');
+      expect(nominatimUrl).toContain('q=gare+de+lyon+horaires'); // URLSearchParams encode les espaces en +
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});

@@ -125,3 +125,45 @@ describe('D05 — zoom, cibles tactiles, lisibilité', () => {
     expect(settings).toContain('htmlFor="new-email"');
   });
 });
+
+/**
+ * §2.1 — plancher typographique dans les styles en ligne.
+ *
+ * `ux-polish.css` relève les textes secondaires à 12–13 px, mais un
+ * `style={{ fontSize: 11 }}` en ligne court-circuite la feuille. Le contrôle
+ * ci-dessous parcourt les sources et refuse toute taille sous le plancher.
+ */
+describe('§2.1 — aucune taille sous le plancher dans les styles en ligne', () => {
+  const { readdirSync, statSync } = require('node:fs') as typeof import('node:fs');
+  const { join } = require('node:path') as typeof import('node:path');
+
+  function tsxFiles(dir: string): string[] {
+    const out: string[] = [];
+    for (const name of readdirSync(dir)) {
+      const full = join(dir, name);
+      if (statSync(full).isDirectory()) out.push(...tsxFiles(full));
+      else if (name.endsWith('.tsx') && !name.endsWith('.test.tsx')) out.push(full);
+    }
+    return out;
+  }
+
+  it('aucun fontSize inférieur à 12 px dans les styles en ligne', () => {
+    const offenders: string[] = [];
+    for (const file of tsxFiles('src')) {
+      const source = readFileSync(file, 'utf8');
+      for (const match of source.matchAll(/fontSize:\s*(\d+(?:\.\d+)?)/g)) {
+        if (Number(match[1]) < 12) offenders.push(`${file} :: fontSize ${match[1]}`);
+      }
+      for (const match of source.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)) {
+        if (Number(match[1]) < 12) offenders.push(`${file} :: font-size ${match[1]}px`);
+      }
+    }
+    expect(offenders, offenders.join('\n')).toEqual([]);
+  });
+
+  it('les classes partagées du guidage sont définies (NavigationView)', () => {
+    for (const selector of ['.nav-speedo', '.nav-speed-limit', '.nav-voice', '.ely-road-sign']) {
+      expect(styles + ux + profile, selector).toContain(selector);
+    }
+  });
+});

@@ -131,6 +131,100 @@ function speak(text: string, lang: string): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Guidage GPS vocal (tourne-à-gauche / tourne-à-droite…)
+// ---------------------------------------------------------------------------
+
+/** Manœuvre minimale pour construire une annonce de guidage. */
+export interface GuidanceStepLike {
+  instruction: string;
+  kind?: string;
+  modifier?: string;
+}
+
+/** Seuils (m) auxquels une manœuvre est annoncée pendant le guidage. */
+export const GUIDANCE_THRESHOLDS_M = [300, 120, 40] as const;
+
+/** Distance parlée : « 250 mètres », « 1,2 kilomètre », « 2 kilomètres ». */
+export function spokenDistance(distanceM: number): string {
+  if (!Number.isFinite(distanceM) || distanceM < 15) return '';
+  if (distanceM < 1000) return `${Math.round(distanceM / 10) * 10} mètres`;
+  const km = distanceM / 1000;
+  const rounded = km < 10 ? Math.round(km * 10) / 10 : Math.round(km);
+  const text = Number.isInteger(rounded) ? String(rounded) : String(rounded).replace('.', ',');
+  return `${text} kilomètre${rounded > 1 ? 's' : ''}`;
+}
+
+/**
+ * Phrase d'annonce pour une manœuvre à `distanceM` mètres :
+ * « Dans 200 mètres, tournez à gauche sur la rue de Rivoli ».
+ * L'instruction du fournisseur est déjà en français ; on la préfixe de la
+ * distance franchie, sans la répéter quand elle est immédiate.
+ */
+export function guidanceSpeechText(step: GuidanceStepLike, distanceM: number): string {
+  const instruction = step.instruction.trim().replace(/\s+/g, ' ');
+  if (!instruction) return '';
+  const spoken = spokenDistance(distanceM);
+  if (!spoken || distanceM < 40) {
+    // Immédiat : on garde la consigne brute, en minuscule après « Maintenant ».
+    return /^vous êtes arrivé/i.test(instruction) ? instruction : `${instruction.charAt(0).toUpperCase()}${instruction.slice(1)}`;
+  }
+  const lower = `${instruction.charAt(0).toLowerCase()}${instruction.slice(1)}`;
+  return `Dans ${spoken}, ${lower}`;
+}
+
+/**
+ * Prochaine annonce à émettre pour une manœuvre, ou `null` si tous les
+ * seuils concernés ont déjà été annoncés. Le plus petit seuil franchi mais
+ * non encore annoncé est choisi (400 m → seuil 300 ; 115 m → seuil 120…).
+ * Fonction pure : l'appelant garde la trace des clés déjà émises.
+ */
+export function nextGuidanceAnnouncement(
+  step: GuidanceStepLike,
+  stepKey: string,
+  distanceM: number,
+  announcedKeys: ReadonlySet<string>,
+): { key: string; text: string } | null {
+  if (!Number.isFinite(distanceM) || distanceM < 0) return null;
+  const due = GUIDANCE_THRESHOLDS_M.filter((threshold) => distanceM <= threshold);
+  for (const threshold of [...due].reverse()) {
+    const key = `${stepKey}@${threshold}`;
+    if (!announcedKeys.has(key)) {
+      const text = guidanceSpeechText(step, distanceM);
+      return text ? { key, text } : null;
+    }
+  }
+  return null;
+}
+
+let navigationEnabledOverride: boolean | null = null;
+
+/**
+ * Annonce de guidage : respectée par le réglage du coach vocal, mais **pas**
+ * par l'économie de batterie — l'utilisateur a lancé un guidage, il attend
+ * les consignes. Passe par `speak` (qui annule l'annonce précédente) plutôt
+ * que par `announce`, pour ne pas être coupé à chaque point GPS.
+ */
+export function announceNavigation(text: string): void {
+  void (async () => {
+    if (!(await isVoiceEnabled())) return;
+    if (navigationEnabledOverride === false) return;
+    speak(text, await getVoiceLang());
+  })();
+}
+
+/** Coupe/branche les annonces de guidage pour la session (bouton de l'écran GPS). */
+export function setNavigationSpeechEnabled(enabled: boolean): void {
+  navigationEnabledOverride = enabled;
+  if (!enabled) {
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 /** Annonce un message simple (réglages, confirmations). */
 export function announce(text: string, lang?: string): void {
   void (async () => {
