@@ -117,7 +117,7 @@ export default function PublicProfilePage(){
       <div className="list-row">
         <div className="row-main"><div className="row-title" style={{fontSize:13}}>Objectif quotidien</div><div className="row-sub">{fmtNumber(p.dailyStepGoal||10000)} pas</div></div>
       </div>
-      {p.bio && <div style={{marginTop:10, padding:10, background:'var(--surface-2)', borderRadius:8, color:'#d8d2c2', fontSize:13}}>{p.bio}</div>}
+      {p.bio && <div style={{marginTop:10, padding:10, background:'var(--surface-2)', borderRadius:12, color:'var(--white)', opacity:0.86, fontSize:13, lineHeight:1.45}}>{p.bio}</div>}
     </div>
 
     {!isMe && (

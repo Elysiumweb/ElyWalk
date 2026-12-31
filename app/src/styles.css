@@ -15,8 +15,10 @@
   --muted: #98948a;
   --danger: #e2695f;
   --success: #86c98a;
-  --radius: 16px;
-  --radius-sm: 12px;
+  --radius: 20px;
+  --radius-sm: 14px;
+  --radius-md: 14px;
+  --radius-lg: 24px;
   --tabbar-h: 66px;
   /* ---- Jetons d'espacement et de texte (audit § 2.5) ----
      Source unique des rythmes verticaux et des tailles : les pages consomment
@@ -61,6 +63,22 @@
   --gold-grad-c: #b7a75f;
   --on-gold: #16150f;
   --on-gold-muted: rgba(22, 21, 15, 0.78);
+
+  /* ---- Design V4 : filets, anneaux de focus et alias ----------------------
+     `--hairline` remplace l'or sur les bordures courantes : l'or est réservé
+     aux éléments mis en avant (héros, sélection, action principale). */
+  --hairline: rgba(255, 244, 214, 0.09);
+  --hairline-strong: rgba(255, 244, 214, 0.16);
+  --card-border: var(--hairline);
+  --ring: rgba(216, 202, 130, 0.22);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Alias historiques utilisés par quelques écrans (verrouillage, FAQ, synchro) :
+     ils n'étaient pas définis, d'où des fonds transparents. */
+  --bg: var(--black-2);
+  --card: var(--surface);
+  --border: var(--hairline-strong);
+  --text: var(--white);
+  --accent: var(--gold);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -134,10 +152,10 @@ h1, h2, h3, .display { font-family: var(--font-display); letter-spacing: 0.04em;
 /* ---- Cards ---- */
 .card {
   background: var(--surface);
-  border: 1px solid var(--gold-border);
+  border: 1px solid var(--card-border);
   border-radius: var(--radius);
-  padding: 16px;
-  margin-bottom: 12px;
+  padding: 18px;
+  margin-bottom: 14px;
 }
 .card-title { font-size: 13px; color: var(--gold); text-transform: uppercase; margin-bottom: 10px; }
 
@@ -461,11 +479,9 @@ body {
 
 /* ---- Cartes : surface en dégradé + liseré haut ---- */
 .card, .gold-hero, .sheet {
-  background:
-    linear-gradient(180deg, var(--gold-dim), transparent 34%),
-    linear-gradient(180deg, var(--surface-card-top), var(--surface-card-bottom));
-  border: 1px solid var(--gold-border);
-  box-shadow: var(--shadow-card);
+  background: linear-gradient(180deg, var(--surface-card-top), var(--surface-card-bottom));
+  border: 1px solid var(--card-border);
+  box-shadow: var(--shadow-card), inset 0 1px 0 var(--hairline);
 }
 .gold-hero {
   background:

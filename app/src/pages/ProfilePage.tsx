@@ -238,7 +238,7 @@ export default function ProfilePage() {
           <div className="display" style={{ fontSize: 17 }} data-testid="profile-name">
             {profile.displayName}
           </div>
-          {profile.bio && <div style={{ color: '#d8d2c2', fontSize: 12, marginTop: 4, lineHeight:1.4 }}>{profile.bio}</div>}
+          {profile.bio && <div style={{ color: 'var(--white)', opacity: 0.86, fontSize: 13, marginTop: 4, lineHeight:1.4 }}>{profile.bio}</div>}
           {!profile.bio && <div style={{ color: 'var(--muted)', fontSize: 12, marginTop: 4 }}>Aucune bio · touche « Modifier » pour en ajouter</div>}
           {profile.email ? <button type="button" className="copy-value" onClick={() => copyText(profile.email!, 'E-mail')} title="Copier l’e-mail">{profile.email} <span aria-hidden="true">⧉</span></button> : <div style={{ color: 'var(--muted)', fontSize: 13 }}>Aucun e-mail</div>}
           <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -268,7 +268,7 @@ export default function ProfilePage() {
           <button type="button" className="btn btn-gold btn-sm" onClick={()=>setQrOpen(true)}>QR code</button>
         </div>
         {profile.referralRejected && (
-          <div className="row-sub" style={{ color: '#ff8b8b', marginTop: 6 }} data-testid="referral-rejected-note">
+          <div className="row-sub" style={{ color: 'var(--danger)', marginTop: 6 }} data-testid="referral-rejected-note">
             ⚠️ Parrainage non éligible : même appareil ou même adresse IP
             détecté(e) entre votre parrain et vous.
           </div>
